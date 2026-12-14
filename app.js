@@ -1,0 +1,332 @@
+{
+const D = window.DATA;
+const ITEMS = D.plan.items;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const today = () => iso(new Date());
+const addDays = (s, k) => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(y, m - 1, d + k)); };
+const WD = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+const dateObj = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const dlabel = s => { const d = dateObj(s); return WD[d.getDay()] + ' ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1); };
+const norm = s => String(s).normalize('NFC').toLowerCase().replace(/\.(pdf|mp3|m4a|docx)$/, '').replace(/[^\p{L}\p{N}]+/gu, '');
+const TYPE = {rule: 'Quy tắc', pattern: 'Công thức', example: 'Nói câu này', cloze: 'Điền từ', pair: 'Phân biệt', ipa: 'Phát âm', vocab: 'Từ vựng'};
+
+/* ---------- lưu trữ nhỏ (localStorage) ---------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('hoc.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('hoc.' + k, JSON.stringify(v)); } catch {} }
+};
+
+/* ---------- IndexedDB cho PDF / mp3 ---------- */
+const idb = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => {
+    const r = indexedDB.open('hoc', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files', {keyPath: 'k'});
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const run = (mode, fn) => open().then(db => new Promise((res, rej) => {
+    const t = db.transaction('files', mode); const req = fn(t.objectStore('files'));
+    t.oncomplete = () => res(req ? req.result : undefined); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  }));
+  return {put: o => run('readwrite', s => s.put(o)), get: k => run('readonly', s => s.get(k)),
+          keys: () => run('readonly', s => s.getAllKeys()), clear: () => run('readwrite', s => s.clear())};
+})();
+let FILES = new Set();
+const refreshFiles = () => idb.keys().then(k => { FILES = new Set(k); }).catch(() => { FILES = new Set(); });
+
+/* ---------- tham chiếu file / track trong lịch ---------- */
+const fileRef = r => {
+  const base = r.split(' – ')[0], name = base.split('/').pop();
+  const m = name.match(/^Phiếu (\d+)/);
+  return m ? {sheet: +m[1], label: 'Phiếu ' + m[1]} : {key: norm(name), label: name.replace(/\.pdf$/i, ''), part: r.split(' – ')[1] || ''};
+};
+const trackNums = s => { const out = []; for (const m of String(s).matchAll(/(\d+)(?:\s*[–-]\s*(\d+))?/g)) { const a = +m[1], b = +(m[2] || m[1]); for (let i = a; i <= b && i <= 27; i++) out.push(i); } return out; };
+const trackKey = n => 'track' + n;
+
+/* ---------- flashcard: lặp lại ngắt quãng (hộp Leitner) ---------- */
+const GAP = [0, 1, 3, 7, 14, 30];
+let SRS = store.get('srs', {});
+let UNLOCK = store.get('unlock', []);
+const lessons = ITEMS.filter(i => D.cards[i.n]);
+const openLessons = () => lessons.filter(i => i.date <= today() || UNLOCK.includes(i.n));
+const allCards = list => list.flatMap(i => D.cards[i.n].cards.map((c, j) => ({...c, id: i.n + '-' + j, n: i.n})));
+const isDue = c => { const s = SRS[c.id]; return !s || s.due <= today(); };
+const dueCards = () => allCards(openLessons()).filter(isDue);
+const grade = (c, good) => {
+  const s = SRS[c.id] || {b: 0};
+  s.b = good ? Math.min(s.b + 1, 5) : 0;
+  s.due = addDays(today(), good ? GAP[s.b] : 0);
+  SRS[c.id] = s; store.set('srs', SRS);
+};
+
+/* ---------- trình phát audio ---------- */
+const au = $('#audio');
+let PL = [], PI = 0, LOOP = false;
+const RATES = [0.75, 0.9, 1, 1.25];
+const playList = async (nums, start = 0) => {
+  PL = nums.filter(n => FILES.has(trackKey(n)));
+  if (!PL.length) { alert2('Chưa nạp file nghe. Vào tab Tài liệu để nạp.'); return; }
+  PI = Math.max(0, PL.indexOf(start)); await loadTrack(); au.play().catch(() => {});
+};
+const loadTrack = async () => {
+  const f = await idb.get(trackKey(PL[PI]));
+  if (au.src) URL.revokeObjectURL(au.src);
+  au.src = URL.createObjectURL(new Blob([f.data], {type: f.type || 'audio/mpeg'})); au.playbackRate = store.get('rate', 1);
+  $('#pTitle').textContent = f.name.replace(/\.mp3$/i, '') + (PL.length > 1 ? `  (${PI + 1}/${PL.length})` : '');
+  $('#player').classList.add('on'); document.body.classList.add('playing'); $('#pRate').textContent = au.playbackRate + '×';
+};
+$('#pPlay').onclick = () => au.paused ? au.play() : au.pause();
+au.onplay = () => { $('#pPlay').textContent = '❚❚'; };
+au.onpause = () => { $('#pPlay').textContent = '▶︎'; };
+$('#pBack').onclick = () => { au.currentTime = Math.max(0, au.currentTime - 5); };
+$('#pFwd').onclick = () => { au.currentTime += 5; };
+$('#pRate').onclick = () => { const r = RATES[(RATES.indexOf(au.playbackRate) + 1) % RATES.length]; au.playbackRate = r; store.set('rate', r); $('#pRate').textContent = r + '×'; };
+$('#pLoop').onclick = () => { LOOP = !LOOP; $('#pLoop').textContent = LOOP ? 'Lặp ✓' : 'Lặp'; };
+$('#pNext').onclick = async () => { if (PL.length > 1) { PI = (PI + 1) % PL.length; await loadTrack(); au.play().catch(() => {}); } };
+$('#pClose').onclick = () => { au.pause(); $('#player').classList.remove('on'); document.body.classList.remove('playing'); };
+au.onended = async () => { if (LOOP) { au.currentTime = 0; au.play(); } else if (PI < PL.length - 1) { PI++; await loadTrack(); au.play().catch(() => {}); } };
+au.ontimeupdate = () => { if (au.duration) $('#pSeek').value = 100 * au.currentTime / au.duration; };
+$('#pSeek').oninput = e => { if (au.duration) au.currentTime = e.target.value / 100 * au.duration; };
+
+/* ---------- xem PDF (pdf.js) ---------- */
+let pdfLib = null;
+const loadPdfLib = () => pdfLib ? Promise.resolve(pdfLib) : new Promise((res, rej) => {
+  const s = document.createElement('script'); s.src = 'pdfjs/pdf.min.js';
+  s.onload = () => { pdfLib = window.pdfjsLib; pdfLib.GlobalWorkerOptions.workerSrc = 'pdfjs/pdf.worker.min.js'; res(pdfLib); };
+  s.onerror = rej; document.head.appendChild(s);
+});
+let pdfObs = null;
+const openPdf = async key => {
+  const f = await idb.get(key);
+  if (!f) { alert2('Chưa nạp file này. Vào tab Tài liệu để nạp.'); return; }
+  $('#viewer').classList.add('on'); $('#vTitle').textContent = f.name; $('#vPage').textContent = 'Đang mở…';
+  const box = $('#pages'); box.innerHTML = '';
+  const lib = await loadPdfLib();
+  const doc = await lib.getDocument({data: new Uint8Array(f.data.slice(0))}).promise;
+  const first = await doc.getPage(1); const vp = first.getViewport({scale: 1});
+  const ratio = vp.height / vp.width;
+  for (let i = 1; i <= doc.numPages; i++) {
+    const d = document.createElement('div'); d.className = 'pg'; d.dataset.p = i; d.style.aspectRatio = (1 / ratio).toFixed(4); box.appendChild(d);
+  }
+  const pos = store.get('pdfpos', {});
+  if (pdfObs) pdfObs.disconnect();
+  pdfObs = new IntersectionObserver(es => es.forEach(async e => {
+    const d = e.target, p = +d.dataset.p;
+    if (e.isIntersecting) {
+      $('#vPage').textContent = p + '/' + doc.numPages; pos[key] = p; store.set('pdfpos', pos);
+      if (d.dataset.r) return; d.dataset.r = 1;
+      const page = await doc.getPage(p); const w = d.clientWidth * (window.devicePixelRatio || 1);
+      const v = page.getViewport({scale: w / page.getViewport({scale: 1}).width});
+      const c = document.createElement('canvas'); c.width = v.width; c.height = v.height; d.style.aspectRatio = ''; d.appendChild(c);
+      await page.render({canvasContext: c.getContext('2d'), viewport: v}).promise;
+    }
+  }), {root: box, rootMargin: '600px 0px'});
+  box.querySelectorAll('.pg').forEach(d => pdfObs.observe(d));
+  const last = pos[key]; if (last > 1) box.querySelector(`.pg[data-p="${last}"]`)?.scrollIntoView();
+};
+$('#vClose').onclick = () => { $('#viewer').classList.remove('on'); $('#pages').innerHTML = ''; if (pdfObs) pdfObs.disconnect(); };
+
+const alert2 = msg => { const n = document.createElement('div'); n.className = 'note'; n.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:20;background:var(--ink);color:var(--bg)'; n.textContent = msg; document.body.appendChild(n); setTimeout(() => n.remove(), 3200); };
+
+/* ---------- các khối giao diện ---------- */
+const view = $('#view');
+const head = (meta, title) => `<header class="top"><div class="meta">${meta}</div><h1>${title}</h1></header>`;
+const kindTag = it => it.kind === 'review' ? '<span class="tag r">Ôn tập</span>' : it.optional ? '<span class="tag">Tuỳ chọn</span>' : '';
+const itemBlock = it => {
+  const files = it.files.map(fileRef);
+  const tr = trackNums(it.track);
+  const fbtn = files.map(f => f.sheet
+    ? `<a class="btn pri" href="#sheet-${f.sheet}">Làm ${esc(f.label)}</a>`
+    : `<button data-pdf="${esc(f.key)}" class="${FILES.has(f.key) ? '' : 'missing'}">📄 ${esc(f.label)}${f.part ? ' · ' + esc(f.part) : ''}</button>`).join('');
+  const tbtn = tr.length ? `<button data-tracks="${tr.join(',')}" class="${tr.some(n => FILES.has(trackKey(n))) ? '' : 'missing'}">🎧 ${esc(it.track)}</button>` : '';
+  const cards = D.cards[it.n] ? `<a class="btn" href="#learn-${it.n}">🃏 Thẻ của buổi này (${D.cards[it.n].cards.length})</a>` : '';
+  return `<div class="slot"><b>Sáng · ${D.plan.am}</b>${esc(it.morning)}</div>
+    <div class="slot"><b>Tối · ${D.plan.pm}</b>${esc(it.evening)}</div>
+    <div class="row">${fbtn}${tbtn}${cards}</div>`;
+};
+const progress = () => {
+  const core = ITEMS.filter(i => !i.optional), past = core.filter(i => i.date <= today()).length;
+  const learned = Object.values(SRS).filter(s => s.b >= 3).length, total = allCards(lessons).length;
+  return `<h2>Tiến độ</h2>
+    <p class="meta">Lịch: ${past}/${core.length} buổi bắt buộc đã tới hạn · tick hoàn thành trong Reminders</p>
+    <div class="bar"><i style="width:${Math.round(100 * past / core.length)}%"></i></div>
+    <p class="meta">Thẻ đã nhớ chắc (ôn đúng ≥ 3 lần): ${learned}/${total}</p>
+    <div class="bar"><i style="width:${Math.round(100 * learned / total)}%"></i></div>`;
+};
+
+const V = {
+  today() {
+    const t = today(), cur = ITEMS.find(i => i.date === t), nxt = ITEMS.find(i => i.date > t);
+    const due = dueCards().length;
+    let h = head(dlabel(t), cur ? 'Hôm nay học gì' : 'Hôm nay nghỉ');
+    if (cur) h += `<p class="meta">Tuần ${cur.week}/8 ${kindTag(cur)}</p>` + itemBlock(cur);
+    else if (t < ITEMS[0].date) h += `<p>Lịch bắt đầu ${dlabel(ITEMS[0].date)}.</p>`;
+    else if (!nxt) h += '<p>Bạn đã đi hết lịch 8 tuần. Tiếp tục ôn thẻ mỗi ngày để giữ kiến thức.</p>';
+    else h += '<p>Hôm nay không có lịch. Ôn thẻ 5–10 phút là đủ.</p>';
+    h += `<h2>Thẻ cần ôn hôm nay</h2><p class="big">${due}</p><div class="row"><a class="btn pri" href="#cards">Ôn thẻ</a></div>`;
+    if (nxt) h += `<h2>Buổi tới · ${dlabel(nxt.date)} ${kindTag(nxt)}</h2>` + itemBlock(nxt);
+    h += progress();
+    h += `<div class="row"><a class="btn" href="x-apple-reminderkit://">Mở Reminders để tick</a></div>`;
+    return h;
+  },
+  plan() {
+    let h = head('8 tuần · 15/12 → 05/02', 'Lịch học'), w = 0;
+    const t = today();
+    for (const it of ITEMS) {
+      if (it.week !== w) { if (w) h += '</ul>'; w = it.week; h += `<h2>Tuần ${w}</h2><ul class="list">`; }
+      const d = dateObj(it.date);
+      h += `<li><a href="#day-${it.n}" class="${it.date === t ? 'today' : ''}"><span class="d">${WD[d.getDay()]}<b>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</b></span><span>${esc(it.morning)}${kindTag(it)}</span></a></li>`;
+    }
+    return h + '</ul>';
+  },
+  day(n) {
+    const it = ITEMS.find(i => i.n === n); if (!it) return V.plan();
+    return head(dlabel(it.date) + ' · Tuần ' + it.week, esc(it.morning.replace(/^Ôn tập – |^Ôn\/bù: /, ''))) + kindTag(it) + itemBlock(it) +
+      `<div class="row"><a class="btn" href="#plan">‹ Lịch</a></div>`;
+  },
+  cards() { return studyView(dueCards(), 'Ôn thẻ hôm nay', 'Thẻ của các buổi đã học, đến hạn hôm nay. Nhớ đúng thì thẻ được giãn ra 1, 3, 7, 14, 30 ngày.', '#cards'); },
+  learn(n) {
+    if (!D.cards[n]) return V.cards();
+    if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
+    const list = allCards([ITEMS.find(i => i.n === n)]);
+    return studyView(list, esc(D.cards[n].title), 'Học toàn bộ thẻ của buổi này. Các thẻ cũng được đưa vào lịch ôn tự động.', '#learn-' + n);
+  },
+  sheet(n) {
+    const s = D.sheets[n]; if (!s) return head('', 'Không có phiếu') ;
+    let h = head(`Phiếu ${pad(n)} · ${dlabel(s.date)}`, esc(s.title)) + `<p class="meta">Ôn lại: ${esc(s.covers.join('; '))}</p>`;
+    let part = '';
+    s.sections.forEach((blk, i) => {
+      if (blk.part !== part) { part = blk.part; h += `<h2 style="color:var(--red)">Phần ${part} – ${part === 'A' ? 'chuyến xe sáng' : 'chuyến xe tối'}</h2>`; }
+      h += `<div class="blk"><h3>${i + 1}. ${esc(blk.title || D.sheetTitles[blk.type])}${blk.review ? ' <span class="tag">ôn bài cũ</span>' : ''}</h3>`;
+      if (blk.intro || D.sheetIntros[blk.type]) h += `<p class="why">${esc(blk.intro || D.sheetIntros[blk.type])}</p>`;
+      h += '<ol>' + blk.items.map(it => {
+        let q = esc(it.q) + (it.hint ? `<br><span class="hint">→ ${esc(it.hint)}</span>` : '');
+        const why = `<span class="why">${esc(it.a)}${it.why ? ' – ' + esc(it.why) : ''}</span>`;
+        if (it.options) q += `<div class="opts" data-a="${esc(it.a[0])}">` + it.options.map((o, k) => `<button data-o="${'ABCDEFGH'[k]}">${'ABCDEFGH'[k]}. ${esc(o)}</button>`).join('') + `</div><div class="why" hidden>${why}</div>`;
+        else q += `<details><summary>Xem đáp án</summary>${why}</details>`;
+        return `<li>${q}</li>`;
+      }).join('') + '</ol></div>';
+    });
+    return h + `<p class="meta" id="score"></p><div class="row"><a class="btn" href="#today">‹ Hôm nay</a></div>`;
+  },
+  files() {
+    const need = new Map();
+    ITEMS.forEach(it => it.files.map(fileRef).forEach(f => f.key && need.set(f.key, f.label)));
+    const tracks = Array.from({length: 27}, (_, i) => i + 1);
+    const have = [...need.keys()].filter(k => FILES.has(k)).length + tracks.filter(n => FILES.has(trackKey(n))).length;
+    let h = head('Lưu ngay trong máy, dùng được khi không có mạng', 'Tài liệu') +
+      `<p><b>${have}</b> / ${need.size + 27} file cần cho lịch học đã có trong app.</p>
+       <div class="note">Chép thư mục tài liệu sang điện thoại (AirDrop vào app Tệp, hoặc tải từ Google Drive). Sau đó bấm nút bên dưới, chọn nhiều file cùng lúc. Nên nạp: các PDF trong <b>TÀI LIỆU PDF TỪNG BUỔI</b>, <b>Sách ngữ pháp chính</b>, <b>Tổng quan tiếng Anh</b>, <b>Sách bài tập quyển 1</b> và 27 file <b>Track</b>. Nạp lại file đã có thì app ghi đè.</div>
+       <div class="row"><label class="btn pri" for="pick">＋ Nạp tài liệu (PDF, mp3)</label><input id="pick" type="file" multiple accept=".pdf,.mp3,application/pdf,audio/mpeg" hidden></div>
+       <p class="meta" id="pickMsg"></p>
+       <h2>Tài liệu theo lịch</h2><ul class="list">` +
+      [...need].map(([k, l]) => `<li><a href="#" data-pdf="${esc(k)}"><span class="d ${FILES.has(k) ? 'ok' : 'missing'}">${FILES.has(k) ? '✓ có' : '— chưa'}</span><span>${esc(l)}</span></a></li>`).join('') +
+      `</ul><h2>27 file nghe phát âm</h2><ul class="list">` +
+      tracks.map(n => `<li><a href="#" data-tracks="${n}"><span class="d ${FILES.has(trackKey(n)) ? 'ok' : 'missing'}">${FILES.has(trackKey(n)) ? '✓ có' : '— chưa'}</span><span>Track ${n}</span></a></li>`).join('') +
+      `</ul><h2>Chuyển tiến độ thẻ giữa iPhone và Mac</h2>
+       <p class="meta">Tiến độ ôn thẻ lưu riêng trên từng máy. Muốn mang sang máy kia: bấm Sao chép, gửi mã cho chính mình, rồi dán vào ô bên dưới ở máy kia.</p>
+       <div class="row"><button id="exp">Sao chép mã tiến độ</button></div>
+       <textarea id="impTxt" placeholder="Dán mã tiến độ vào đây"></textarea>
+       <div class="row"><button id="imp">Nhập mã</button><button id="wipe">Xoá toàn bộ tài liệu đã nạp</button></div>
+       <p class="meta" id="store"></p>`;
+    return h;
+  }
+};
+
+/* ---------- màn ôn thẻ ---------- */
+let Q = [], QI = 0, FLIP = false, QBACK = '#cards';
+const studyView = (list, title, sub, back) => {
+  Q = list.slice(); QI = 0; FLIP = false; QBACK = back;
+  return head(sub, title) + '<div id="study"></div>';
+};
+const drawCard = () => {
+  const box = $('#study'); if (!box) return;
+  if (QI >= Q.length) {
+    box.innerHTML = `<div class="card"><div class="f">${Q.length ? 'Xong lượt ôn này 🎉' : 'Không có thẻ nào đến hạn.'}</div><div class="x">${Q.length ? 'Quay lại ngày mai, thẻ sẽ xuất hiện đúng lúc bạn sắp quên.' : 'Thẻ của mỗi buổi mở ra vào đúng ngày học. Muốn học trước: vào Lịch, chọn buổi, bấm "Thẻ của buổi này".'}</div></div><div class="row"><a class="btn" href="#today">‹ Hôm nay</a></div>`;
+    return;
+  }
+  const c = Q[QI];
+  box.innerHTML = `<p class="meta">${QI + 1} / ${Q.length} · ${esc(D.cards[c.n].title)}</p>
+    <div class="card"><div class="k">${TYPE[c.type] || 'Thẻ'}</div><div class="f">${esc(c.front)}</div>
+    ${FLIP ? `<div class="b">${esc(c.back)}</div>${c.ex ? `<div class="x">Ví dụ: ${esc(c.ex)}</div>` : ''}${c.note ? `<div class="x">${esc(c.note)}</div>` : ''}` : ''}</div>
+    <div class="row">${FLIP ? '<button id="no">Chưa nhớ</button><button id="yes" class="pri">Nhớ rồi</button>' : '<button id="flip" class="pri">Lật thẻ</button>'}</div>
+    <p class="meta">${c.type === 'example' ? 'Nói to (hoặc nói thầm) câu tiếng Anh trước khi lật.' : 'Tự trả lời trong đầu trước khi lật.'}</p>`;
+};
+
+/* ---------- điều hướng ---------- */
+const route = async () => {
+  await refreshFiles();
+  const h = (location.hash || '#today').slice(1), [name, arg] = [h.replace(/-\d+$/, ''), +(h.match(/-(\d+)$/) || [])[1]];
+  const fn = V[name] || V.today;
+  view.innerHTML = fn(arg);
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', sheet: 'today'}[name] || name)));
+  if (name === 'cards' || name === 'learn') drawCard();
+  if (name === 'files') navigator.storage?.estimate?.().then(e => { const el = $('#store'); if (el) el.textContent = `Đang dùng ${(e.usage / 1048576).toFixed(0)} MB bộ nhớ của app.`; });
+  window.scrollTo(0, 0);
+};
+window.addEventListener('hashchange', route);
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button,a'); if (!b) return;
+  if (b.dataset.pdf) { e.preventDefault(); openPdf(b.dataset.pdf).catch(err => alert2('Không mở được PDF: ' + err.message)); return; }
+  if (b.dataset.tracks) { e.preventDefault(); const n = b.dataset.tracks.split(',').map(Number); playList(n, n[0]); return; }
+  if (b.id === 'flip') { FLIP = true; drawCard(); return; }
+  if (b.id === 'yes' || b.id === 'no') {
+    const c = Q[QI], good = b.id === 'yes'; grade(c, good);
+    if (!good && !c.again) Q.push({...c, again: true});
+    QI++; FLIP = false; drawCard(); return;
+  }
+  if (b.dataset.o) {
+    const box = b.parentElement, a = box.dataset.a;
+    if (box.dataset.done) return;
+    box.dataset.done = 1; box.dataset.right = b.dataset.o === a ? 1 : 0;
+    b.classList.add(b.dataset.o === a ? 'ok' : 'bad');
+    box.querySelector(`[data-o="${a}"]`).classList.add('ok');
+    box.nextElementSibling.hidden = false;
+    const all = document.querySelectorAll('.opts'), done = document.querySelectorAll('.opts[data-done]');
+    const right = document.querySelectorAll('.opts[data-right="1"]').length;
+    $('#score').textContent = `Trắc nghiệm: đúng ${right}/${done.length} câu đã làm (tổng ${all.length}).`;
+    return;
+  }
+  if (b.id === 'exp') {
+    const code = btoa(unescape(encodeURIComponent(JSON.stringify({srs: SRS, unlock: UNLOCK}))));
+    try { await navigator.clipboard.writeText(code); alert2('Đã sao chép mã tiến độ.'); } catch { $('#impTxt').value = code; alert2('Không sao chép tự động được – mã đã hiện trong ô, hãy tự sao chép.'); }
+    return;
+  }
+  if (b.id === 'imp') {
+    try {
+      const o = JSON.parse(decodeURIComponent(escape(atob($('#impTxt').value.trim()))));
+      for (const [k, v] of Object.entries(o.srs || {})) if (!SRS[k] || (v.b || 0) > (SRS[k].b || 0)) SRS[k] = v;
+      UNLOCK = [...new Set([...UNLOCK, ...(o.unlock || [])])];
+      store.set('srs', SRS); store.set('unlock', UNLOCK); alert2('Đã nhập tiến độ.');
+    } catch { alert2('Mã không hợp lệ.'); }
+    return;
+  }
+  if (b.id === 'wipe') {
+    if (b.dataset.sure) { await idb.clear(); alert2('Đã xoá tài liệu đã nạp.'); route(); }
+    else { b.dataset.sure = 1; b.textContent = 'Bấm lần nữa để xoá'; }
+  }
+});
+
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'pick') return;
+  const fs = [...e.target.files], msg = $('#pickMsg'); let ok = 0, skip = 0;
+  try { await navigator.storage?.persist?.(); } catch {}
+  for (const [i, f] of fs.entries()) {
+    msg.textContent = `Đang nạp ${i + 1}/${fs.length}: ${f.name}`;
+    const t = f.name.normalize('NFC').match(/^track\s*(\d+)/i);
+    const isPdf = /\.pdf$/i.test(f.name), isMp3 = /\.mp3$/i.test(f.name);
+    if (!isPdf && !isMp3) { skip++; continue; }
+    try { await idb.put({k: t ? trackKey(+t[1]) : norm(f.name), name: f.name.normalize('NFC'), size: f.size, type: f.type || (isPdf ? 'application/pdf' : 'audio/mpeg'), data: await f.arrayBuffer()}); ok++; }
+    catch (err) { msg.textContent = 'Lỗi khi nạp ' + f.name + ': ' + err.message; return; }
+  }
+  msg.textContent = `Đã nạp ${ok} file${skip ? `, bỏ qua ${skip} file không phải PDF/mp3` : ''}.`;
+  await refreshFiles(); const keep = msg.textContent; await route(); const m2 = $('#pickMsg'); if (m2) m2.textContent = keep;
+});
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+route();
+}
