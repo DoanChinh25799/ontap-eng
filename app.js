@@ -11,7 +11,10 @@ const WD = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6
 const dateObj = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const dlabel = s => { const d = dateObj(s); return WD[d.getDay()] + ' ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1); };
 const norm = s => String(s).normalize('NFC').toLowerCase().replace(/\.(pdf|mp3|m4a|docx)$/, '').replace(/[^\p{L}\p{N}]+/gu, '');
-const TYPE = {rule: 'Quy tắc', pattern: 'Mẫu câu', example: 'Nói câu này', cloze: 'Điền từ', pair: 'Phân biệt', ipa: 'Phát âm', vocab: 'Từ vựng', conj: 'Chia động từ', kanji: 'Hán tự', count: 'Cách đếm', kaiwa: 'Câu hỏi kaiwa'};
+const TYPE = {rule: 'Quy tắc', pattern: 'Mẫu câu', example: 'Nói câu này', cloze: 'Điền từ', pair: 'Phân biệt', ipa: 'Phát âm', vocab: 'Từ vựng', conj: 'Chia động từ', kanji: 'Hán tự', count: 'Cách đếm', kaiwa: 'Câu hỏi kaiwa', kana: 'Chữ cái'};
+const EXTRAS = D.extras || [];
+const XN = new Set(EXTRAS.flatMap(x => x.decks));
+const itemOf = n => ITEMS.find(i => i.n === n) || {n};
 const VOC = new Set(['vocab', 'kanji', 'count', 'kaiwa']);
 const isVoc = c => VOC.has(c.type);
 const WEEKS = D.plan.weeks || 8, NTRACK = D.plan.tracks ?? 27, LANG = D.plan.lang || 'tiếng Anh';
@@ -55,8 +58,8 @@ const trackKey = n => 'track' + n;
 const GAP = [0, 1, 3, 7, 14, 30];
 let SRS = store.get('srs', {});
 let UNLOCK = store.get('unlock', []);
-const lessonsF = () => ITEMS.filter(i => D.cards[i.n]);
-const openLessons = () => lessonsF().filter(i => i.date <= today() || UNLOCK.includes(i.n));
+const lessonsF = () => [...ITEMS.filter(i => D.cards[i.n]), ...[...XN].filter(n => D.cards[n]).map(n => ({n}))];
+const openLessons = () => lessonsF().filter(i => (i.date && i.date <= today()) || UNLOCK.includes(i.n));
 const allCards = list => list.flatMap(i => D.cards[i.n].cards.map((c, j) => ({...c, id: c.id || i.n + '-' + j, n: i.n})));
 /* từ vựng của lớp: file .json nạp vào máy (không nằm trên web) */
 let VPACK = null;
@@ -67,13 +70,24 @@ const loadVocab = async () => {
   for (const [n, cs] of Object.entries(VPACK.decks || {})) {
     const it = ITEMS.find(i => i.n === +n); if (!it) continue;
     D.cards[n] = D.cards[n] || {title: it.kind === 'kaiwa' ? 'Câu hỏi kaiwa ' + ((it.morning.match(/[①-④][^+(]*/) || [''])[0]).trim() : it.morning.replace(/^(Ôn\/bù|Ôn): /, ''), cards: [], packOnly: 1};
-    D.cards[n].pack = 1; D.cards[n].cards.push(...cs);
+    const have = new Set(D.cards[n].cards.filter(c => c.type === 'vocab').flatMap(c => String(c.say).split('、')));
+    D.cards[n].pack = 1; D.cards[n].cards.push(...cs.filter(c => c.type !== 'vocab' || !have.has(c.say)));
   }
 };
 const vocCount = () => VPACK ? Object.values(VPACK.decks).reduce((a, d) => a + d.length, 0) : 0;
 const isDue = c => { const s = SRS[c.id]; return !s || s.due <= today(); };
-const dueCards = () => allCards(openLessons()).filter(isDue);
+const NEW_MAX = 40;
+const newToday = () => { const o = store.get('newc', {}); return o.d === today() ? o.n : 0; };
+const dueCards = () => {
+  const all = allCards(openLessons());
+  const old = all.filter(c => SRS[c.id] && isDue(c)), groups = {};
+  for (const c of all) if (!SRS[c.id]) (groups[c.n + (isVoc(c) ? 'v' : 'g')] ||= []).push(c);
+  const G = Object.values(groups), fresh = [];
+  for (let i = 0; G.some(g => g[i]); i++) for (const g of G) if (g[i]) fresh.push(g[i]);
+  return [...old, ...fresh.slice(0, Math.max(0, NEW_MAX - newToday()))];
+};
 const grade = (c, good) => {
+  if (!SRS[c.id]) store.set('newc', {d: today(), n: newToday() + 1});
   const s = SRS[c.id] || {b: 0};
   s.b = good ? Math.min(s.b + 1, 5) : 0;
   s.due = addDays(today(), good ? GAP[s.b] : 0);
@@ -168,6 +182,9 @@ const itemBlock = it => {
     <div class="slot"><b>${home ? 'Ở nhà' : 'Tối'} · ${pm}</b>${esc(it.evening)}</div>
     <div class="row">${fbtn}${tbtn}${cards}</div>`;
 };
+const extrasBlock = () => !EXTRAS.length ? '' : '<h2>Bài riêng</h2>' + EXTRAS.map(x =>
+  `<div class="blk"><h3>${esc(x.title)}</h3><div class="row">${x.doc != null ? `<a class="btn pri" href="#doc-${x.doc}">📖 Đọc bài</a>` : ''}` +
+  x.decks.filter(n => D.cards[n]).map(n => `<a class="btn" href="#learn-${n}">${UNLOCK.includes(n) ? '✓ ' : ''}🃏 ${esc(D.cards[n].title)} (${D.cards[n].cards.length})</a>`).join('') + '</div></div>').join('');
 const progress = () => {
   const core = ITEMS.filter(i => !i.optional), past = core.filter(i => i.date <= today()).length;
   const learned = Object.values(SRS).filter(s => s.b >= 3).length, total = allCards(lessonsF()).length;
@@ -190,6 +207,7 @@ const V = {
     h += `<h2>Thẻ cần ôn hôm nay</h2><p class="big">${due}</p><div class="row"><a class="btn pri" href="#cards">Ôn thẻ</a></div>`;
     if (nxt) h += `<h2>Buổi tới · ${dlabel(nxt.date)} ${kindTag(nxt)}</h2>` + itemBlock(nxt);
     h += progress();
+    if (EXTRAS.length) h += '<h2>Bài riêng</h2><div class="row">' + EXTRAS.map(x => `<a class="btn" href="#doc-${x.doc}">📖 ${esc(x.title)}</a>`).join('') + '</div><p class="meta">Thẻ của bài riêng nằm cuối tab Thẻ.</p>';
     h += `<div class="row"><a class="btn" href="x-apple-reminderkit://">Mở Reminders để tick</a></div>`;
     return h;
   },
@@ -208,17 +226,18 @@ const V = {
     return head(dlabel(it.date) + ' · Tuần ' + it.week, esc(it.morning.replace(/^Ôn tập – |^Ôn\/bù: |^Ôn: /, ''))) + kindTag(it) + itemBlock(it) +
       `<div class="row"><a class="btn" href="#plan">‹ Lịch</a></div>`;
   },
-  cards() { return studyView(dueCards(), 'Ôn thẻ hôm nay', 'Thẻ của các buổi đã học, đến hạn hôm nay. Nhớ đúng thì thẻ được giãn ra 1, 3, 7, 14, 30 ngày.', '#cards'); },
+  cards() { return studyView(dueCards(), 'Ôn thẻ hôm nay', 'Thẻ đến hạn ôn + tối đa 40 thẻ mới mỗi ngày. Nhớ đúng thì thẻ được giãn ra 1, 3, 7, 14, 30 ngày. Muốn học trước: mở từng bộ.', '#cards') + extrasBlock(); },
   learn(n) {
     if (!D.cards[n]) return V.cards();
     if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
-    const list = allCards([ITEMS.find(i => i.n === n)]).filter(c => !isVoc(c));
+    const list = allCards([itemOf(n)]).filter(c => XN.has(n) || !isVoc(c));
+    if (XN.has(n)) return studyView(list, esc(D.cards[n].title), 'Học hết bộ này. Sau đó các thẻ vào lịch ôn tự động (tab Thẻ).', '#learn-' + n) + extrasBlock();
     return studyView(list, esc(D.cards[n].title), 'Học toàn bộ thẻ ngữ pháp của buổi này. Các thẻ cũng được đưa vào lịch ôn tự động.', '#learn-' + n);
   },
   vocab(n) {
     if (!D.cards[n]) return V.cards();
     if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
-    const list = allCards([ITEMS.find(i => i.n === n)]).filter(isVoc);
+    const list = allCards([itemOf(n)]).filter(isVoc);
     return studyView(list, (list.every(c => c.type === 'kaiwa') ? '' : 'Từ vựng · ') + esc(D.cards[n].title), 'Nói to từ tiếng Nhật trước khi lật. Các thẻ cũng được đưa vào lịch ôn tự động.', '#vocab-' + n);
   },
   sheet(n) {
@@ -241,7 +260,9 @@ const V = {
   },
   doc(n) {
     const d = D.docs[n]; if (!d) return V.today();
-    return head('Chạm vào dòng có tiếng Nhật để nghe đọc', esc(d.title)) + `<div class="doc">${d.html}</div><div class="row"><a class="btn" href="#today">‹ Hôm nay</a></div>`;
+    const x = EXTRAS.find(e => e.doc === n);
+    return head('Chạm vào ô hoặc dòng có tiếng Nhật để nghe đọc', esc(d.title)) + `<div class="doc">${d.html}</div><div class="row">` +
+      (x ? x.decks.filter(k => D.cards[k]).map(k => `<a class="btn pri" href="#learn-${k}">🃏 ${esc(D.cards[k].title)}</a>`).join('') : '') + `<a class="btn" href="#today">‹ Hôm nay</a></div>`;
   },
   files() {
     const need = new Map();
@@ -285,7 +306,7 @@ const drawCard = () => {
     <div class="card"><div class="k">${TYPE[c.type] || 'Thẻ'}</div><div class="f">${esc(c.front)}</div>${c.sf && !FLIP ? '<button class="say" data-say="' + esc(c.say) + '">🔊 Nghe câu hỏi</button>' : ''}
     ${FLIP ? `<div class="b">${esc(c.back)}</div>${c.say ? '<button class="say" data-say="' + esc(c.say) + '">🔊 Nghe</button>' : ''}${c.ex ? `<div class="x">Ví dụ: ${esc(c.ex)}</div>` : ''}${c.note ? `<div class="x">${esc(c.note)}</div>` : ''}` : ''}</div>
     <div class="row">${FLIP ? '<button id="no">Chưa nhớ</button><button id="yes" class="pri">Nhớ rồi</button>' : '<button id="flip" class="pri">Lật thẻ</button>'}</div>
-    <p class="meta">${c.type === 'example' ? `Nói to (hoặc nói thầm) câu ${LANG} trước khi lật.` : c.type === 'kaiwa' ? 'Nghe câu hỏi, tự trả lời bằng 2 câu rồi mới lật.' : isVoc(c) ? 'Nói to từ tiếng Nhật trước khi lật.' : 'Tự trả lời trong đầu trước khi lật.'}</p>`;
+    <p class="meta">${c.type === 'example' ? `Nói to (hoặc nói thầm) câu ${LANG} trước khi lật.` : c.type === 'kaiwa' ? 'Nghe câu hỏi, tự trả lời bằng 2 câu rồi mới lật.' : c.type === 'kana' ? 'Đọc to chữ này trước khi lật.' : isVoc(c) ? 'Nói to từ tiếng Nhật trước khi lật.' : 'Tự trả lời trong đầu trước khi lật.'}</p>`;
 };
 
 /* ---------- điều hướng ---------- */
