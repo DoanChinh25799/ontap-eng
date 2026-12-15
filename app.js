@@ -80,9 +80,9 @@ let STAR = store.get('star', []);
 const everyCard = () => allCards(lessonsF());
 const starCards = () => everyCard().filter(c => STAR.includes(c.id));
 const hardCards = () => everyCard().filter(c => (SRS[c.id]?.l || 0) >= 2).sort((a, b) => SRS[b.id].l - SRS[a.id].l);
-const practiceBlock = () => { const ns = STAR.length ? starCards().length : 0, nh = hardCards().length;
-  return `<h2>Luyện lại</h2><div class="row"><a class="btn${ns ? ' pri' : ''}" href="#starred">★ Thẻ đã đánh dấu (${ns})</a><a class="btn" href="#hard">🔁 Thẻ hay quên (${nh})</a></div>
-  <p class="meta">Bấm ☆ trên thẻ bất kỳ để đánh dấu. "Hay quên" = thẻ bạn bấm Chưa nhớ từ 2 lần trở lên.</p>`; };
+const practiceBlock = () => { const ns = STAR.length ? starCards().length : 0;
+  return `<h2>Học lại</h2><div class="row"><a class="btn${ns ? ' pri' : ''}" href="#starred">★ Thẻ đánh dấu (${ns})</a></div>
+  <p class="meta">Bấm ☆ trên thẻ để đánh dấu học lại. Thẻ không đánh dấu: sang thẻ sau là tính đã thuộc (vẫn xem lại được trong từng bộ).</p>`; };
 const NEW_MAX = 40;
 const newToday = () => { const o = store.get('newc', {}); return o.d === today() ? o.n : 0; };
 const dueCards = () => {
@@ -234,9 +234,8 @@ const V = {
     return head(dlabel(it.date) + ' · Tuần ' + it.week, esc(it.morning.replace(/^Ôn tập – |^Ôn\/bù: |^Ôn: /, ''))) + kindTag(it) + itemBlock(it) +
       `<div class="row"><a class="btn" href="#plan">‹ Lịch</a></div>`;
   },
-  cards() { return studyView(dueCards(), 'Ôn thẻ hôm nay', 'Thẻ đến hạn ôn + tối đa 40 thẻ mới mỗi ngày. Nhớ đúng thì thẻ được giãn ra 1, 3, 7, 14, 30 ngày. Muốn học trước: mở từng bộ.', '#cards') + practiceBlock() + extrasBlock(); },
-  starred() { return studyView(starCards(), 'Thẻ đã đánh dấu', 'Luyện lại các thẻ bạn đã đánh dấu ★. Bấm ★ trên thẻ để bỏ đánh dấu.', '#starred') + practiceBlock(); },
-  hard() { return studyView(hardCards(), 'Thẻ hay quên', 'Các thẻ bạn đã bấm Chưa nhớ từ 2 lần trở lên, thẻ quên nhiều nhất lên trước.', '#hard') + practiceBlock(); },
+  cards() { return studyView(dueCards(), 'Ôn thẻ hôm nay', 'Thẻ đến hạn ôn + tối đa 40 thẻ mới mỗi ngày. Thẻ đã thuộc giãn ra 1, 3, 7, 14, 30 ngày; thẻ ★ quay lại mỗi ngày.', '#cards') + practiceBlock() + extrasBlock(); },
+  starred() { return studyView(starCards(), 'Thẻ đã đánh dấu', 'Các thẻ bạn đánh dấu ★. Thuộc rồi thì bấm ★ để bỏ đánh dấu, thẻ sẽ được tính đã thuộc khi sang thẻ sau.', '#starred') + practiceBlock(); },
   learn(n) {
     if (!D.cards[n]) return V.cards();
     if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
@@ -302,22 +301,58 @@ const V = {
 /* ---------- màn ôn thẻ ---------- */
 let Q = [], QI = 0, FLIP = false, QBACK = '#cards';
 const studyView = (list, title, sub, back) => {
-  Q = list.slice(); QI = 0; FLIP = false; QBACK = back;
+  Q = list.slice(); QI = 0; FLIP = false; QBACK = back; GRADED.clear();
   return head(sub, title) + '<div id="study"></div>';
 };
+const GRADED = new Map();  // id → đã chấm trong lượt này với trạng thái ★ nào
+const hint = c => c.type === 'example' ? `Nói to câu ${LANG} rồi chạm để lật` : c.type === 'kaiwa' ? 'Nghe câu hỏi, tự trả lời 2 câu rồi chạm để lật' :
+  c.type === 'kana' ? 'Đọc to chữ này rồi chạm để lật' : isVoc(c) ? 'Nói to từ tiếng Nhật rồi chạm để lật' : 'Tự trả lời rồi chạm để lật';
 const drawCard = () => {
   const box = $('#study'); if (!box) return;
-  if (QI >= Q.length) {
-    box.innerHTML = `<div class="card"><div class="f">${Q.length ? 'Xong lượt ôn này 🎉' : 'Không có thẻ nào đến hạn.'}</div><div class="x">${Q.length ? 'Quay lại ngày mai, thẻ sẽ xuất hiện đúng lúc bạn sắp quên.' : 'Thẻ của mỗi buổi mở ra vào đúng ngày học. Muốn học trước: vào Lịch, chọn buổi, bấm "Thẻ của buổi này".'}</div></div><div class="row">${Q.length && QBACK !== '#cards' ? `<a class="btn pri" href="${QBACK}" onclick="setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')))">↻ Luyện lại bộ này</a>` : ''}<a class="btn" href="#today">‹ Hôm nay</a></div>`;
+  if (!Q.length) {
+    box.innerHTML = `<div class="card"><div class="f">Không có thẻ nào đến hạn.</div><div class="x">Thẻ của mỗi buổi mở ra vào đúng ngày học. Muốn học trước: vào Lịch, chọn buổi, bấm nút Ngữ pháp / Từ vựng.</div></div><div class="row"><a class="btn" href="#today">‹ Hôm nay</a></div>`;
     return;
   }
-  const c = Q[QI];
-  box.innerHTML = `<p class="meta">${QI + 1} / ${Q.length} · ${esc(D.cards[c.n].title)}</p>
-    <div class="card"><div class="k">${TYPE[c.type] || 'Thẻ'}<button class="star" data-star="${esc(c.id)}" aria-label="Đánh dấu">${STAR.includes(c.id) ? '★' : '☆'}</button></div><div class="f">${esc(c.front)}</div>${c.sf && !FLIP ? '<button class="say" data-say="' + esc(c.say) + '">🔊 Nghe câu hỏi</button>' : ''}
-    ${FLIP ? `<div class="b">${esc(c.back)}</div>${c.say ? '<button class="say" data-say="' + esc(c.say) + '">🔊 Nghe</button>' : ''}${c.ex ? `<div class="x">Ví dụ: ${esc(c.ex)}</div>` : ''}${c.note ? `<div class="x">${esc(c.note)}</div>` : ''}` : ''}</div>
-    <div class="row">${FLIP ? '<button id="no">Chưa nhớ</button><button id="yes" class="pri">Nhớ rồi</button>' : '<button id="flip" class="pri">Lật thẻ</button>'}</div>
-    <p class="meta">${c.type === 'example' ? `Nói to (hoặc nói thầm) câu ${LANG} trước khi lật.` : c.type === 'kaiwa' ? 'Nghe câu hỏi, tự trả lời bằng 2 câu rồi mới lật.' : c.type === 'kana' ? 'Đọc to chữ này trước khi lật.' : isVoc(c) ? 'Nói to từ tiếng Nhật trước khi lật.' : 'Tự trả lời trong đầu trước khi lật.'}</p>`;
+  if (QI >= Q.length) {
+    const ns = Q.filter(c => STAR.includes(c.id)).length;
+    box.innerHTML = `<div class="deck"><button class="nav" id="prev" aria-label="Thẻ trước">‹</button><div class="card"><div class="f">Xong ${Q.length} thẻ 🎉</div>
+      <div class="x">${Q.length - ns} thẻ tính là đã thuộc${ns ? `, ${ns} thẻ ★ để học lại` : ''}. Thẻ đã thuộc vẫn xem lại được bất cứ lúc nào.</div></div><span></span></div>
+      <div class="row center"><a class="btn pri" href="${QBACK}" onclick="setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')))">↻ Xem lại từ đầu</a>${ns ? '<a class="btn" href="#starred">★ Học lại thẻ đánh dấu</a>' : ''}<a class="btn" href="#today">‹ Hôm nay</a></div>`;
+    return;
+  }
+  const c = Q[QI], st = STAR.includes(c.id), known = (SRS[c.id]?.b || 0) > 0 && !st;
+  const sayBtn = (t, l) => t ? `<button class="say" data-say="${esc(t)}">🔊 ${l}</button>` : '';
+  const face = !FLIP
+    ? `<div class="f">${esc(c.front)}</div>${c.sf ? sayBtn(c.say, 'Nghe câu hỏi') : ''}`
+    : `<div class="x">${esc(c.front)}</div><div class="b">${esc(c.back)}</div>${sayBtn(c.say, 'Nghe')}${c.ex ? `<div class="x">Ví dụ: ${esc(c.ex)}</div>` : ''}${c.note ? `<div class="x">${esc(c.note)}</div>` : ''}`;
+  box.innerHTML = `<p class="meta center">${QI + 1} / ${Q.length} · ${esc(D.cards[c.n].title)}</p>
+    <div class="deck"><button class="nav" id="prev" aria-label="Thẻ trước" ${QI ? '' : 'disabled'}>‹</button>
+    <div class="card${FLIP ? ' back' : ''}" id="flipArea" role="button" tabindex="0" aria-label="Chạm để lật thẻ">
+      <div class="k"><span>${TYPE[c.type] || 'Thẻ'}${known ? ' · ✓ đã thuộc' : ''}${FLIP ? ' · mặt sau' : ''}</span><button class="star" data-star="${esc(c.id)}" aria-label="Đánh dấu để học lại">${st ? '★' : '☆'}</button></div>
+      ${face}</div>
+    <button class="nav" id="next" aria-label="Thẻ sau">›</button></div>
+    <p class="meta center">${FLIP ? 'Chạm thẻ để lật lại' : hint(c)} · ${st ? '★ thẻ này sẽ được học lại' : 'sang thẻ sau = đã thuộc, ☆ để học lại'}</p>`;
 };
+const cardMove = d => {
+  if (!$('#study') || !Q.length) return;
+  if (d > 0 && QI < Q.length) {
+    const c = Q[QI], st = STAR.includes(c.id);
+    if (GRADED.get(c.id) !== st) { grade(c, !st); GRADED.set(c.id, st); }
+  }
+  QI = Math.max(0, Math.min(Q.length, QI + d)); FLIP = false; drawCard();
+};
+const cardFlip = () => { if (QI < Q.length) { FLIP = !FLIP; drawCard(); } };
+let TX = null;
+document.addEventListener('touchstart', e => { TX = e.target.closest('#study') ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, {passive: true});
+document.addEventListener('touchend', e => {
+  if (!TX) return; const dx = e.changedTouches[0].clientX - TX[0], dy = e.changedTouches[0].clientY - TX[1]; TX = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { e.preventDefault(); cardMove(dx < 0 ? 1 : -1); }
+});
+document.addEventListener('keydown', e => {
+  if (!$('#study') || /INPUT|TEXTAREA/.test(document.activeElement?.tagName)) return;
+  if (e.key === 'ArrowRight') cardMove(1); else if (e.key === 'ArrowLeft') cardMove(-1);
+  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); cardFlip(); }
+});
 
 /* ---------- điều hướng ---------- */
 /* ---------- đọc tiếng Nhật (giọng có sẵn trong máy) ---------- */
@@ -336,8 +371,8 @@ const route = async () => {
   const h = (location.hash || '#today').slice(1), [name, arg] = [h.replace(/-\d+$/, ''), +(h.match(/-(\d+)$/) || [])[1]];
   const fn = V[name] || V.today;
   view.innerHTML = fn(arg);
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', vocab: 'cards', starred: 'cards', hard: 'cards', sheet: 'today', doc: 'today'}[name] || name)));
-  if (['cards', 'learn', 'vocab', 'starred', 'hard'].includes(name)) drawCard();
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', vocab: 'cards', starred: 'cards', sheet: 'today', doc: 'today'}[name] || name)));
+  if (['cards', 'learn', 'vocab', 'starred'].includes(name)) drawCard();
   if (name === 'files') navigator.storage?.estimate?.().then(e => { const el = $('#store'); if (el) el.textContent = `Đang dùng ${(e.usage / 1048576).toFixed(0)} MB bộ nhớ của app.`; });
   window.scrollTo(0, 0);
 };
@@ -347,14 +382,10 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button,a'); if (!b) return;
   if (b.dataset.pdf) { e.preventDefault(); openPdf(b.dataset.pdf).catch(err => alert2('Không mở được PDF: ' + err.message)); return; }
   if (b.dataset.tracks) { e.preventDefault(); const n = b.dataset.tracks.split(',').map(Number); playList(n, n[0]); return; }
-  if (b.dataset.star) { const id = b.dataset.star; STAR = STAR.includes(id) ? STAR.filter(x => x !== id) : [...STAR, id]; store.set('star', STAR); b.textContent = STAR.includes(id) ? '★' : '☆'; alert2(STAR.includes(id) ? 'Đã đánh dấu thẻ này.' : 'Đã bỏ đánh dấu.'); return; }
+  if (b.dataset.star) { const id = b.dataset.star; STAR = STAR.includes(id) ? STAR.filter(x => x !== id) : [...STAR, id]; store.set('star', STAR); if ($('#study')) drawCard(); else b.textContent = STAR.includes(id) ? '★' : '☆'; return; }
   if (b.dataset.say) { e.preventDefault(); speak(b.dataset.say); return; }
-  if (b.id === 'flip') { FLIP = true; drawCard(); return; }
-  if (b.id === 'yes' || b.id === 'no') {
-    const c = Q[QI], good = b.id === 'yes'; grade(c, good);
-    if (!good && !c.again) Q.push({...c, again: true});
-    QI++; FLIP = false; drawCard(); return;
-  }
+  if (b.id === 'next') { cardMove(1); return; }
+  if (b.id === 'prev') { cardMove(-1); return; }
   if (b.dataset.o) {
     const box = b.parentElement, a = box.dataset.a;
     if (box.dataset.done) return;
@@ -389,6 +420,7 @@ document.addEventListener('click', async e => {
 
 document.addEventListener('click', e => {
   if (e.target.closest('button,a')) return;
+  if (e.target.closest('#flipArea')) { cardFlip(); return; }
   const el = e.target.closest('.doc li, .doc td, .doc p, .doc blockquote'); if (!el) return;
   const t = jpOf(el); if (!t) return;
   document.querySelectorAll('.doc .speaking').forEach(x => x.classList.remove('speaking')); el.classList.add('speaking'); speak(t);
