@@ -11,12 +11,14 @@ const WD = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6
 const dateObj = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const dlabel = s => { const d = dateObj(s); return WD[d.getDay()] + ' ' + pad(d.getDate()) + '/' + pad(d.getMonth() + 1); };
 const norm = s => String(s).normalize('NFC').toLowerCase().replace(/\.(pdf|mp3|m4a|docx)$/, '').replace(/[^\p{L}\p{N}]+/gu, '');
-const TYPE = {rule: 'Quy tắc', pattern: 'Công thức', example: 'Nói câu này', cloze: 'Điền từ', pair: 'Phân biệt', ipa: 'Phát âm', vocab: 'Từ vựng'};
+const TYPE = {rule: 'Quy tắc', pattern: 'Mẫu câu', example: 'Nói câu này', cloze: 'Điền từ', pair: 'Phân biệt', ipa: 'Phát âm', vocab: 'Từ vựng', conj: 'Chia động từ'};
+const WEEKS = D.plan.weeks || 8, NTRACK = D.plan.tracks ?? 27, LANG = D.plan.lang || 'tiếng Anh';
+const PFX = D.plan.id ? D.plan.id + '.' : '';
 
 /* ---------- lưu trữ nhỏ (localStorage) ---------- */
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('hoc.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('hoc.' + k, JSON.stringify(v)); } catch {} }
+  get(k, d) { try { const v = localStorage.getItem('hoc.' + PFX + k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('hoc.' + PFX + k, JSON.stringify(v)); } catch {} }
 };
 
 /* ---------- IndexedDB cho PDF / mp3 ---------- */
@@ -39,11 +41,12 @@ const refreshFiles = () => idb.keys().then(k => { FILES = new Set(k); }).catch((
 
 /* ---------- tham chiếu file / track trong lịch ---------- */
 const fileRef = r => {
+  if (r.startsWith('doc:')) { const n = +r.slice(4); return {doc: n, label: D.docs[n].title, part: ''}; }
   const base = r.split(' – ')[0], name = base.split('/').pop();
   const m = name.match(/^Phiếu (\d+)/);
   return m ? {sheet: +m[1], label: 'Phiếu ' + m[1]} : {key: norm(name), label: name.replace(/\.pdf$/i, ''), part: r.split(' – ')[1] || ''};
 };
-const trackNums = s => { const out = []; for (const m of String(s).matchAll(/(\d+)(?:\s*[–-]\s*(\d+))?/g)) { const a = +m[1], b = +(m[2] || m[1]); for (let i = a; i <= b && i <= 27; i++) out.push(i); } return out; };
+const trackNums = s => { const out = []; for (const m of String(s).matchAll(/(\d+)(?:\s*[–-]\s*(\d+))?/g)) { const a = +m[1], b = +(m[2] || m[1]); for (let i = a; i <= b && i <= NTRACK; i++) out.push(i); } return out; };
 const trackKey = n => 'track' + n;
 
 /* ---------- flashcard: lặp lại ngắt quãng (hộp Leitner) ---------- */
@@ -134,17 +137,18 @@ const alert2 = msg => { const n = document.createElement('div'); n.className = '
 /* ---------- các khối giao diện ---------- */
 const view = $('#view');
 const head = (meta, title) => `<header class="top"><div class="meta">${meta}</div><h1>${title}</h1></header>`;
-const kindTag = it => it.kind === 'review' ? '<span class="tag r">Ôn tập</span>' : it.optional ? '<span class="tag">Tuỳ chọn</span>' : '';
+const kindTag = it => it.kind === 'review' ? '<span class="tag r">Ôn tập</span>' : it.kind === 'kaiwa' ? '<span class="tag r">Kaiwa</span>' : it.optional ? '<span class="tag">Tuỳ chọn</span>' : '';
 const itemBlock = it => {
   const files = it.files.map(fileRef);
   const tr = trackNums(it.track);
-  const fbtn = files.map(f => f.sheet
+  const fbtn = files.map(f => f.doc !== undefined ? `<a class="btn pri" href="#doc-${f.doc}">📖 ${esc(f.label)}</a>` : f.sheet
     ? `<a class="btn pri" href="#sheet-${f.sheet}">Làm ${esc(f.label)}</a>`
     : `<button data-pdf="${esc(f.key)}" class="${FILES.has(f.key) ? '' : 'missing'}">📄 ${esc(f.label)}${f.part ? ' · ' + esc(f.part) : ''}</button>`).join('');
   const tbtn = tr.length ? `<button data-tracks="${tr.join(',')}" class="${tr.some(n => FILES.has(trackKey(n))) ? '' : 'missing'}">🎧 ${esc(it.track)}</button>` : '';
   const cards = D.cards[it.n] ? `<a class="btn" href="#learn-${it.n}">🃏 Thẻ của buổi này (${D.cards[it.n].cards.length})</a>` : '';
-  return `<div class="slot"><b>Sáng · ${D.plan.am}</b>${esc(it.morning)}</div>
-    <div class="slot"><b>Tối · ${D.plan.pm}</b>${esc(it.evening)}</div>
+  const am = it.am || D.plan.am, pm = it.pm || D.plan.pm, home = it.kind === 'kaiwa';
+  return `<div class="slot"><b>${home ? 'Ở nhà' : 'Sáng'} · ${am}</b>${esc(it.morning)}</div>
+    <div class="slot"><b>${home ? 'Ở nhà' : 'Tối'} · ${pm}</b>${esc(it.evening)}</div>
     <div class="row">${fbtn}${tbtn}${cards}</div>`;
 };
 const progress = () => {
@@ -162,9 +166,9 @@ const V = {
     const t = today(), cur = ITEMS.find(i => i.date === t), nxt = ITEMS.find(i => i.date > t);
     const due = dueCards().length;
     let h = head(dlabel(t), cur ? 'Hôm nay học gì' : 'Hôm nay nghỉ');
-    if (cur) h += `<p class="meta">Tuần ${cur.week}/8 ${kindTag(cur)}</p>` + itemBlock(cur);
+    if (cur) h += `<p class="meta">Tuần ${cur.week}/${WEEKS} ${kindTag(cur)}</p>` + itemBlock(cur);
     else if (t < ITEMS[0].date) h += `<p>Lịch bắt đầu ${dlabel(ITEMS[0].date)}.</p>`;
-    else if (!nxt) h += '<p>Bạn đã đi hết lịch 8 tuần. Tiếp tục ôn thẻ mỗi ngày để giữ kiến thức.</p>';
+    else if (!nxt) h += `<p>Bạn đã đi hết lịch ${WEEKS} tuần. Tiếp tục ôn thẻ mỗi ngày để giữ kiến thức.</p>`;
     else h += '<p>Hôm nay không có lịch. Ôn thẻ 5–10 phút là đủ.</p>';
     h += `<h2>Thẻ cần ôn hôm nay</h2><p class="big">${due}</p><div class="row"><a class="btn pri" href="#cards">Ôn thẻ</a></div>`;
     if (nxt) h += `<h2>Buổi tới · ${dlabel(nxt.date)} ${kindTag(nxt)}</h2>` + itemBlock(nxt);
@@ -173,7 +177,7 @@ const V = {
     return h;
   },
   plan() {
-    let h = head('8 tuần · 15/12 → 05/02', 'Lịch học'), w = 0;
+    let h = head(`${WEEKS} tuần · ${dlabel(ITEMS[0].date).replace(/^\S+ \S* ?/, '')} → ${dlabel(ITEMS[ITEMS.length - 1].date).replace(/^\S+ \S* ?/, '')}`, 'Lịch học'), w = 0;
     const t = today();
     for (const it of ITEMS) {
       if (it.week !== w) { if (w) h += '</ul>'; w = it.week; h += `<h2>Tuần ${w}</h2><ul class="list">`; }
@@ -184,7 +188,7 @@ const V = {
   },
   day(n) {
     const it = ITEMS.find(i => i.n === n); if (!it) return V.plan();
-    return head(dlabel(it.date) + ' · Tuần ' + it.week, esc(it.morning.replace(/^Ôn tập – |^Ôn\/bù: /, ''))) + kindTag(it) + itemBlock(it) +
+    return head(dlabel(it.date) + ' · Tuần ' + it.week, esc(it.morning.replace(/^Ôn tập – |^Ôn\/bù: |^Ôn: /, ''))) + kindTag(it) + itemBlock(it) +
       `<div class="row"><a class="btn" href="#plan">‹ Lịch</a></div>`;
   },
   cards() { return studyView(dueCards(), 'Ôn thẻ hôm nay', 'Thẻ của các buổi đã học, đến hạn hôm nay. Nhớ đúng thì thẻ được giãn ra 1, 3, 7, 14, 30 ngày.', '#cards'); },
@@ -212,19 +216,23 @@ const V = {
     });
     return h + `<p class="meta" id="score"></p><div class="row"><a class="btn" href="#today">‹ Hôm nay</a></div>`;
   },
+  doc(n) {
+    const d = D.docs[n]; if (!d) return V.today();
+    return head('Chạm vào dòng có tiếng Nhật để nghe đọc', esc(d.title)) + `<div class="doc">${d.html}</div><div class="row"><a class="btn" href="#today">‹ Hôm nay</a></div>`;
+  },
   files() {
     const need = new Map();
     ITEMS.forEach(it => it.files.map(fileRef).forEach(f => f.key && need.set(f.key, f.label)));
-    const tracks = Array.from({length: 27}, (_, i) => i + 1);
+    const tracks = Array.from({length: NTRACK}, (_, i) => i + 1);
     const have = [...need.keys()].filter(k => FILES.has(k)).length + tracks.filter(n => FILES.has(trackKey(n))).length;
     let h = head('Lưu ngay trong máy, dùng được khi không có mạng', 'Tài liệu') +
-      `<p><b>${have}</b> / ${need.size + 27} file cần cho lịch học đã có trong app.</p>
-       <div class="note">Chép thư mục tài liệu sang điện thoại (AirDrop vào app Tệp, hoặc tải từ Google Drive). Sau đó bấm nút bên dưới, chọn nhiều file cùng lúc. Nên nạp: các PDF trong <b>TÀI LIỆU PDF TỪNG BUỔI</b>, <b>Sách ngữ pháp chính</b>, <b>Tổng quan tiếng Anh</b>, <b>Sách bài tập quyển 1</b> và 27 file <b>Track</b>. Nạp lại file đã có thì app ghi đè.</div>
+      `<p><b>${have}</b> / ${need.size + NTRACK} file cần cho lịch học đã có trong app.</p>
+       <div class="note">${D.plan.filesHelp || 'Chép thư mục tài liệu sang điện thoại (AirDrop vào app Tệp, hoặc tải từ Google Drive). Sau đó bấm nút bên dưới, chọn nhiều file cùng lúc. Nên nạp: các PDF trong <b>TÀI LIỆU PDF TỪNG BUỔI</b>, <b>Sách ngữ pháp chính</b>, <b>Tổng quan tiếng Anh</b>, <b>Sách bài tập quyển 1</b> và 27 file <b>Track</b>.'} Nạp lại file đã có thì app ghi đè.</div>
        <div class="row"><label class="btn pri" for="pick">＋ Nạp tài liệu (PDF, mp3)</label><input id="pick" type="file" multiple accept=".pdf,.mp3,application/pdf,audio/mpeg" hidden></div>
        <p class="meta" id="pickMsg"></p>
        <h2>Tài liệu theo lịch</h2><ul class="list">` +
       [...need].map(([k, l]) => `<li><a href="#" data-pdf="${esc(k)}"><span class="d ${FILES.has(k) ? 'ok' : 'missing'}">${FILES.has(k) ? '✓ có' : '— chưa'}</span><span>${esc(l)}</span></a></li>`).join('') +
-      `</ul><h2>27 file nghe phát âm</h2><ul class="list">` +
+      (NTRACK ? `</ul><h2>${NTRACK} file nghe phát âm</h2><ul class="list">` : '') +
       tracks.map(n => `<li><a href="#" data-tracks="${n}"><span class="d ${FILES.has(trackKey(n)) ? 'ok' : 'missing'}">${FILES.has(trackKey(n)) ? '✓ có' : '— chưa'}</span><span>Track ${n}</span></a></li>`).join('') +
       `</ul><h2>Chuyển tiến độ thẻ giữa iPhone và Mac</h2>
        <p class="meta">Tiến độ ôn thẻ lưu riêng trên từng máy. Muốn mang sang máy kia: bấm Sao chép, gửi mã cho chính mình, rồi dán vào ô bên dưới ở máy kia.</p>
@@ -251,18 +259,29 @@ const drawCard = () => {
   const c = Q[QI];
   box.innerHTML = `<p class="meta">${QI + 1} / ${Q.length} · ${esc(D.cards[c.n].title)}</p>
     <div class="card"><div class="k">${TYPE[c.type] || 'Thẻ'}</div><div class="f">${esc(c.front)}</div>
-    ${FLIP ? `<div class="b">${esc(c.back)}</div>${c.ex ? `<div class="x">Ví dụ: ${esc(c.ex)}</div>` : ''}${c.note ? `<div class="x">${esc(c.note)}</div>` : ''}` : ''}</div>
+    ${FLIP ? `<div class="b">${esc(c.back)}</div>${c.say ? '<button class="say" data-say="' + esc(c.say) + '">🔊 Nghe</button>' : ''}${c.ex ? `<div class="x">Ví dụ: ${esc(c.ex)}</div>` : ''}${c.note ? `<div class="x">${esc(c.note)}</div>` : ''}` : ''}</div>
     <div class="row">${FLIP ? '<button id="no">Chưa nhớ</button><button id="yes" class="pri">Nhớ rồi</button>' : '<button id="flip" class="pri">Lật thẻ</button>'}</div>
-    <p class="meta">${c.type === 'example' ? 'Nói to (hoặc nói thầm) câu tiếng Anh trước khi lật.' : 'Tự trả lời trong đầu trước khi lật.'}</p>`;
+    <p class="meta">${c.type === 'example' ? `Nói to (hoặc nói thầm) câu ${LANG} trước khi lật.` : 'Tự trả lời trong đầu trước khi lật.'}</p>`;
 };
 
 /* ---------- điều hướng ---------- */
+/* ---------- đọc tiếng Nhật (giọng có sẵn trong máy) ---------- */
+const JP = /[\u3040-\u30ff\u3400-\u9fff]/;
+const speak = t => {
+  if (!('speechSynthesis' in window)) { alert2('Máy này không hỗ trợ đọc.'); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(t.replace(/[—–]/g, '。')); u.lang = 'ja-JP'; u.rate = store.get('ttsRate', 0.9);
+  const v = speechSynthesis.getVoices().find(v => /^ja/i.test(v.lang)); if (v) u.voice = v;
+  speechSynthesis.speak(u);
+};
+const jpOf = el => String(el.innerText).replace(/（[^）]*）|\([^)]*\)/g, '').split(/[—→:：\n]/).map(x => x.replace(/[^\u3000-\u30ff\u3400-\u9fff\uff01-\uff5e ]/g, ' ').replace(/\s+/g, ' ').trim()).filter(x => JP.test(x)).join('。');
+
 const route = async () => {
   await refreshFiles();
   const h = (location.hash || '#today').slice(1), [name, arg] = [h.replace(/-\d+$/, ''), +(h.match(/-(\d+)$/) || [])[1]];
   const fn = V[name] || V.today;
   view.innerHTML = fn(arg);
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', sheet: 'today'}[name] || name)));
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', sheet: 'today', doc: 'today'}[name] || name)));
   if (name === 'cards' || name === 'learn') drawCard();
   if (name === 'files') navigator.storage?.estimate?.().then(e => { const el = $('#store'); if (el) el.textContent = `Đang dùng ${(e.usage / 1048576).toFixed(0)} MB bộ nhớ của app.`; });
   window.scrollTo(0, 0);
@@ -273,6 +292,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button,a'); if (!b) return;
   if (b.dataset.pdf) { e.preventDefault(); openPdf(b.dataset.pdf).catch(err => alert2('Không mở được PDF: ' + err.message)); return; }
   if (b.dataset.tracks) { e.preventDefault(); const n = b.dataset.tracks.split(',').map(Number); playList(n, n[0]); return; }
+  if (b.dataset.say) { e.preventDefault(); speak(b.dataset.say); return; }
   if (b.id === 'flip') { FLIP = true; drawCard(); return; }
   if (b.id === 'yes' || b.id === 'no') {
     const c = Q[QI], good = b.id === 'yes'; grade(c, good);
@@ -309,6 +329,13 @@ document.addEventListener('click', async e => {
     if (b.dataset.sure) { await idb.clear(); alert2('Đã xoá tài liệu đã nạp.'); route(); }
     else { b.dataset.sure = 1; b.textContent = 'Bấm lần nữa để xoá'; }
   }
+});
+
+document.addEventListener('click', e => {
+  if (e.target.closest('button,a')) return;
+  const el = e.target.closest('.doc li, .doc td, .doc p, .doc blockquote'); if (!el) return;
+  const t = jpOf(el); if (!t) return;
+  document.querySelectorAll('.doc .speaking').forEach(x => x.classList.remove('speaking')); el.classList.add('speaking'); speak(t);
 });
 
 document.addEventListener('change', async e => {

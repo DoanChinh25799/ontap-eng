@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Học tiếng Anh</title>
+<title>Học tiếng Nhật</title>
 <meta name="theme-color" content="#e4002b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Tiếng Anh">
+<meta name="apple-mobile-web-app-title" content="Tiếng Nhật">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-512.png">
 <link rel="icon" href="icon-192.png">
@@ -79,11 +79,16 @@ body.playing{padding-bottom:calc(196px + env(safe-area-inset-bottom))}
 textarea{width:100%;font:14px/1.4 ui-monospace,Menlo,monospace;min-height:90px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .note{font-size:14px;color:var(--mute);background:var(--soft);padding:10px 12px;border-radius:10px;margin:10px 0}
 .big{font-size:44px;font-weight:800;line-height:1;letter-spacing:-.02em}
+.doc{font-size:16px}.doc h1{font-size:22px}.doc h2{color:var(--red);font-size:18px}.doc ul,.doc ol{padding-left:20px}.doc li{margin:4px 0}
+.doc table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0;display:block;overflow-x:auto}.doc td,.doc th{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}.doc th{background:var(--soft)}
+.doc blockquote{margin:6px 0;padding:6px 10px;border-left:3px solid var(--red);background:var(--soft)}.doc hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+.doc .speaking{background:color-mix(in srgb,var(--red) 14%,transparent);border-radius:6px}
+.card .say{align-self:flex-start}
 @media (prefers-reduced-motion:no-preference){.card{transition:transform .15s}}
 </style>
 </head>
 <body>
-<main id="view"><header class="top"><div class="meta">Đang tải…</div><h1>Học tiếng Anh</h1></header></main>
+<main id="view"><header class="top"><div class="meta">Đang tải…</div><h1>Học tiếng Nhật</h1></header></main>
 <div id="player" aria-label="Trình phát">
  <div class="th"><div class="t" id="pTitle"></div><button id="pClose" aria-label="Đóng">✕</button></div>
  <input type="range" id="pSeek" min="0" max="100" value="0" aria-label="Vị trí">
