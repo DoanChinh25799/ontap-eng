@@ -83,16 +83,22 @@ const hardCards = () => everyCard().filter(c => (SRS[c.id]?.l || 0) >= 2).sort((
 const practiceBlock = () => { const ns = STAR.length ? starCards().length : 0;
   return `<h2>Học lại</h2><div class="row"><a class="btn${ns ? ' pri' : ''}" href="#starred">★ Thẻ đánh dấu (${ns})</a></div>
   <p class="meta">Bấm ☆ trên thẻ để đánh dấu học lại. Thẻ không đánh dấu: sang thẻ sau là tính đã thuộc (vẫn xem lại được trong từng bộ).</p>`; };
-const NEW_MAX = 40;
+const BATCH = 20;
 const newToday = () => { const o = store.get('newc', {}); return o.d === today() ? o.n : 0; };
-const dueCards = () => {
-  const all = allCards(openLessons());
-  const old = all.filter(c => SRS[c.id] && isDue(c)), groups = {};
-  for (const c of all) if (!SRS[c.id]) (groups[c.n + (isVoc(c) ? 'v' : 'g')] ||= []).push(c);
-  const G = Object.values(groups), fresh = [];
-  for (let i = 0; G.some(g => g[i]); i++) for (const g of G) if (g[i]) fresh.push(g[i]);
-  return [...old, ...fresh.slice(0, Math.max(0, NEW_MAX - newToday()))];
-};
+/* thẻ mới: theo thứ tự buổi (buổi lỡ học đứng trước), trong mỗi buổi xen kẽ ngữ pháp / từ vựng */
+const interleave = cs => { const g = cs.filter(c => !isVoc(c)), v = cs.filter(isVoc), o = [];
+  for (let i = 0; i < Math.max(g.length, v.length); i++) { if (g[i]) o.push(g[i]); if (v[i]) o.push(v[i]); } return o; };
+const unseen = it => allCards([it]).filter(c => !SRS[c.id]);
+const newCards = () => openLessons().flatMap(it => interleave(unseen(it)));
+/* ôn lại: thẻ đã học tới hạn; thẻ ★ / hộp thấp trước */
+const reviewCards = () => allCards(openLessons()).filter(c => SRS[c.id] && isDue(c))
+  .sort((a, b) => STAR.includes(b.id) - STAR.includes(a.id) || SRS[a.id].b - SRS[b.id].b || (SRS[a.id].due < SRS[b.id].due ? -1 : 1));
+/* buổi đã qua ngày mà còn thẻ chưa học */
+const owed = () => ITEMS.filter(i => i.date <= today() && D.cards[i.n]).map(i => ({it: i, left: unseen(i).length})).filter(x => x.left);
+const owedBlock = () => { const o = owed(); if (!o.length) return '';
+  return `<h2>Buổi còn nợ thẻ (${o.length})</h2><p class="meta">Buổi đã qua ngày nhưng còn thẻ chưa học. "Thẻ mới" tự lấy từ buổi cũ nhất trước; muốn học buổi nào thì bấm buổi đó.</p><ul class="list">` +
+    o.map(({it, left}) => { const d = dateObj(it.date);
+      return `<li><a href="#day-${it.n}"><span class="d">${WD[d.getDay()]}<b>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</b></span><span>${esc(it.morning.replace(/^(Ôn\/bù|Ôn): /, ''))} <span class="tag">còn ${left} thẻ</span></span></a></li>`; }).join('') + '</ul>'; };
 const grade = (c, good) => {
   if (!SRS[c.id]) store.set('newc', {d: today(), n: newToday() + 1});
   const s = SRS[c.id] || {b: 0};
@@ -175,6 +181,8 @@ const alert2 = msg => { const n = document.createElement('div'); n.className = '
 const view = $('#view');
 const head = (meta, title) => `<header class="top"><div class="meta">${meta}</div><h1>${title}</h1></header>`;
 const kindTag = it => it.kind === 'review' ? '<span class="tag r">Ôn tập</span>' : it.kind === 'kaiwa' ? '<span class="tag r">Kaiwa</span>' : it.optional ? '<span class="tag">Tuỳ chọn</span>' : '';
+const cardTag = it => { if (!D.cards[it.n] || it.date > today()) return ''; const k = unseen(it).length;
+  return k ? ` <span class="tag">còn ${k} thẻ</span>` : ' <span class="tag ok">✓ thẻ</span>'; };
 const itemBlock = it => {
   const files = it.files.map(fileRef);
   const tr = trackNums(it.track);
@@ -206,13 +214,12 @@ const progress = () => {
 const V = {
   today() {
     const t = today(), cur = ITEMS.find(i => i.date === t), nxt = ITEMS.find(i => i.date > t);
-    const due = dueCards().length;
     let h = head(dlabel(t), cur ? 'Hôm nay học gì' : 'Hôm nay nghỉ');
     if (cur) h += `<p class="meta">Tuần ${cur.week}/${WEEKS} ${kindTag(cur)}</p>` + itemBlock(cur);
     else if (t < ITEMS[0].date) h += `<p>Lịch bắt đầu ${dlabel(ITEMS[0].date)}.</p>`;
     else if (!nxt) h += `<p>Bạn đã đi hết lịch ${WEEKS} tuần. Tiếp tục ôn thẻ mỗi ngày để giữ kiến thức.</p>`;
     else h += '<p>Hôm nay không có lịch. Ôn thẻ 5–10 phút là đủ.</p>';
-    h += `<h2>Thẻ cần ôn hôm nay</h2><p class="big">${due}</p><div class="row"><a class="btn pri" href="#cards">Ôn thẻ</a></div>`;
+    h += '<h2>Thẻ hôm nay</h2>' + cardsHub() + owedBlock();
     if (nxt) h += `<h2>Buổi tới · ${dlabel(nxt.date)} ${kindTag(nxt)}</h2>` + itemBlock(nxt);
     h += progress();
     if (EXTRAS.length) h += '<h2>Bài riêng</h2><div class="row">' + EXTRAS.map(x => `<a class="btn" href="#doc-${x.doc}">📖 ${esc(x.title)}</a>`).join('') + '</div><p class="meta">Thẻ của bài riêng nằm cuối tab Thẻ.</p>';
@@ -225,29 +232,31 @@ const V = {
     for (const it of ITEMS) {
       if (it.week !== w) { if (w) h += '</ul>'; w = it.week; h += `<h2>Tuần ${w}</h2><ul class="list">`; }
       const d = dateObj(it.date);
-      h += `<li><a href="#day-${it.n}" class="${it.date === t ? 'today' : ''}"><span class="d">${WD[d.getDay()]}<b>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</b></span><span>${esc(it.morning)}${kindTag(it)}</span></a></li>`;
+      h += `<li><a href="#day-${it.n}" class="${it.date === t ? 'today' : ''}"><span class="d">${WD[d.getDay()]}<b>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</b></span><span>${esc(it.morning)}${kindTag(it)}${cardTag(it)}</span></a></li>`;
     }
     return h + '</ul>';
   },
   day(n) {
     const it = ITEMS.find(i => i.n === n); if (!it) return V.plan();
-    return head(dlabel(it.date) + ' · Tuần ' + it.week, esc(it.morning.replace(/^Ôn tập – |^Ôn\/bù: |^Ôn: /, ''))) + kindTag(it) + itemBlock(it) +
+    return head(dlabel(it.date) + ' · Tuần ' + it.week, esc(it.morning.replace(/^Ôn tập – |^Ôn\/bù: |^Ôn: /, ''))) + kindTag(it) + cardTag(it) + itemBlock(it) +
       `<div class="row"><a class="btn" href="#plan">‹ Lịch</a></div>`;
   },
-  cards() { return studyView(dueCards(), 'Ôn thẻ hôm nay', 'Thẻ đến hạn ôn + tối đa 40 thẻ mới mỗi ngày. Thẻ đã thuộc giãn ra 1, 3, 7, 14, 30 ngày; thẻ ★ quay lại mỗi ngày.', '#cards') + practiceBlock() + extrasBlock(); },
+  cards() { return head('Học thẻ mới và ôn thẻ cũ là hai việc riêng, chọn việc nào trước cũng được', 'Thẻ') + cardsHub() + owedBlock() + practiceBlock() + extrasBlock(); },
+  new() { const all = newCards(); return studyView(all.slice(0, BATCH), 'Thẻ mới', `Chỉ thẻ chưa học, ${BATCH} thẻ một lượt (còn ${all.length}). Buổi lỡ học được lấy trước. Hôm nay đã học ${newToday()} thẻ mới, gợi ý 20–40 thẻ/ngày.`, '#new'); },
+  review() { return studyView(reviewCards(), 'Ôn lại', 'Chỉ thẻ đã học tới hạn ôn. Thẻ ★ và thẻ hay quên đứng trước. Thuộc thì sang thẻ sau, lịch giãn ra 1, 3, 7, 14, 30 ngày.', '#review'); },
   starred() { return studyView(starCards(), 'Thẻ đã đánh dấu', 'Các thẻ bạn đánh dấu ★. Thuộc rồi thì bấm ★ để bỏ đánh dấu, thẻ sẽ được tính đã thuộc khi sang thẻ sau.', '#starred') + practiceBlock(); },
   learn(n) {
     if (!D.cards[n]) return V.cards();
     if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
     const list = allCards([itemOf(n)]).filter(c => XN.has(n) || !isVoc(c));
-    if (XN.has(n)) return studyView(list, esc(D.cards[n].title), 'Học hết bộ này. Sau đó các thẻ vào lịch ôn tự động (tab Thẻ).', '#learn-' + n) + extrasBlock();
-    return studyView(list, esc(D.cards[n].title), 'Học toàn bộ thẻ ngữ pháp của buổi này. Các thẻ cũng được đưa vào lịch ôn tự động.', '#learn-' + n);
+    if (XN.has(n)) return studyView(list, esc(D.cards[n].title), 'Học hết bộ này. Sau đó các thẻ vào lịch ôn tự động (tab Thẻ).' + resumeNote(list), '#learn-' + n, firstNew(list)) + extrasBlock();
+    return studyView(list, esc(D.cards[n].title), 'Toàn bộ thẻ ngữ pháp của buổi này.' + resumeNote(list), '#learn-' + n, firstNew(list));
   },
   vocab(n) {
     if (!D.cards[n]) return V.cards();
     if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
     const list = allCards([itemOf(n)]).filter(isVoc);
-    return studyView(list, (list.every(c => c.type === 'kaiwa') ? '' : 'Từ vựng · ') + esc(D.cards[n].title), 'Nói to từ tiếng Nhật trước khi lật. Các thẻ cũng được đưa vào lịch ôn tự động.', '#vocab-' + n);
+    return studyView(list, (list.every(c => c.type === 'kaiwa') ? '' : 'Từ vựng · ') + esc(D.cards[n].title), 'Nói to từ tiếng Nhật trước khi lật.' + resumeNote(list), '#vocab-' + n, firstNew(list));
   },
   sheet(n) {
     const s = D.sheets[n]; if (!s) return head('', 'Không có phiếu') ;
@@ -298,10 +307,38 @@ const V = {
   }
 };
 
+/* ---------- mã tiến độ ngắn: mỗi bộ thẻ 1 đoạn, mỗi thẻ 1 ký tự, ký tự lặp được nén (vd a12 = 12 thẻ hộp 1) ----------
+   - chưa học · a–f hộp 0–5 · A–F hộp 0–5 + ★ · S ★ chưa học */
+const encProg = () => 'P' + Object.keys(D.cards).sort((a, b) => a - b).map(n => {
+  const s = allCards([{n: +n}]).map(c => { const r = SRS[c.id], st = STAR.includes(c.id); return r ? (st ? 'ABCDEF' : 'abcdef')[r.b || 0] : st ? 'S' : '-'; })
+    .join('').replace(/-+$/, '').replace(/(.)\1{2,}/g, m => m[0] + m.length);
+  return s && n + s; }).filter(Boolean).join('.');
+const decProg = code => {
+  const srs = {}, star = [], unlock = [];
+  for (const seg of code.slice(1).split('.')) {
+    const m = seg.match(/^(\d+)(.*)$/); if (!m || !D.cards[m[1]]) continue;
+    const cs = allCards([{n: +m[1]}]); let i = 0; unlock.push(+m[1]);
+    for (const [, ch, k] of m[2].matchAll(/([a-fA-FS-])(\d*)/g)) for (let r = +(k || 1); r > 0; r--, i++) {
+      const c = cs[i]; if (!c || ch === '-') continue;
+      if (ch === 'S' || ch < 'a') star.push(c.id); if (ch === 'S') continue;
+      const b = 'abcdef'.indexOf(ch.toLowerCase()); srs[c.id] = {b, due: addDays(today(), GAP[b])};
+    }
+  }
+  return {srs, star, unlock};
+};
+
 /* ---------- màn ôn thẻ ---------- */
 let Q = [], QI = 0, FLIP = false, QBACK = '#cards';
-const studyView = (list, title, sub, back) => {
-  Q = list.slice(); QI = 0; FLIP = false; QBACK = back; GRADED.clear();
+const firstNew = list => Math.max(0, list.findIndex(c => !SRS[c.id]));
+const resumeNote = list => { const k = list.filter(c => !SRS[c.id]).length, i = firstNew(list);
+  return !k ? ' Đã học hết bộ này – đang xem lại từ đầu.' : i ? ` Mở thẳng tới thẻ chưa học đầu tiên (thẻ ${i + 1}, còn ${k} thẻ chưa học); bấm ‹ để xem lại thẻ trước.` : ''; };
+const cardsHub = () => { const nn = newCards().length, nr = reviewCards().length;
+  return `<div class="blk"><h3>🆕 Thẻ mới · còn ${nn}</h3><p class="meta">Chỉ thẻ chưa học, không lẫn thẻ cũ. ${BATCH} thẻ một lượt; hôm nay đã học ${newToday()}.</p>
+    <div class="row">${nn ? `<a class="btn pri" href="#new">Học ${Math.min(BATCH, nn)} thẻ mới</a>` : '<span class="meta">Đã học hết thẻ của các buổi đã mở. Muốn học trước: vào Lịch, chọn buổi tới.</span>'}</div></div>
+    <div class="blk"><h3>🔁 Ôn lại · ${nr} thẻ tới hạn</h3><p class="meta">Thẻ đã học tới ngày ôn. Bỏ vài hôm cũng không mất gì – thẻ chờ ở đây, ôn dần.</p>
+    <div class="row">${nr ? `<a class="btn${nn ? '' : ' pri'}" href="#review">Ôn ${nr} thẻ</a>` : '<span class="meta">Hôm nay không có thẻ cần ôn.</span>'}</div></div>`; };
+const studyView = (list, title, sub, back, start = 0) => {
+  Q = list.slice(); QI = Math.min(start, Q.length); FLIP = false; QBACK = back; GRADED.clear();
   return head(sub, title) + '<div id="study"></div>';
 };
 const GRADED = new Map();  // id → đã chấm trong lượt này với trạng thái ★ nào
@@ -310,14 +347,14 @@ const hint = c => c.type === 'example' ? `Nói to câu ${LANG} rồi chạm đ�
 const drawCard = () => {
   const box = $('#study'); if (!box) return;
   if (!Q.length) {
-    box.innerHTML = `<div class="card"><div class="f">Không có thẻ nào đến hạn.</div><div class="x">Thẻ của mỗi buổi mở ra vào đúng ngày học. Muốn học trước: vào Lịch, chọn buổi, bấm nút Ngữ pháp / Từ vựng.</div></div><div class="row"><a class="btn" href="#today">‹ Hôm nay</a></div>`;
+    box.innerHTML = `<div class="card"><div class="f">${QBACK === '#new' ? 'Hết thẻ mới.' : 'Không có thẻ nào tới hạn.'}</div><div class="x">Thẻ của mỗi buổi mở ra vào đúng ngày học. Muốn học trước: vào Lịch, chọn buổi, bấm nút Ngữ pháp / Từ vựng.</div></div><div class="row center"><a class="btn" href="#cards">‹ Thẻ</a></div>`;
     return;
   }
   if (QI >= Q.length) {
     const ns = Q.filter(c => STAR.includes(c.id)).length;
     box.innerHTML = `<div class="deck"><button class="nav" id="prev" aria-label="Thẻ trước">‹</button><div class="card"><div class="f">Xong ${Q.length} thẻ 🎉</div>
       <div class="x">${Q.length - ns} thẻ tính là đã thuộc${ns ? `, ${ns} thẻ ★ để học lại` : ''}. Thẻ đã thuộc vẫn xem lại được bất cứ lúc nào.</div></div><span></span></div>
-      <div class="row center"><a class="btn pri" href="${QBACK}" onclick="setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')))">↻ Xem lại từ đầu</a>${ns ? '<a class="btn" href="#starred">★ Học lại thẻ đánh dấu</a>' : ''}<a class="btn" href="#today">‹ Hôm nay</a></div>`;
+      <div class="row center">${QBACK === '#new' && newCards().length ? `<a class="btn pri" href="#new" data-again="1">Học tiếp ${Math.min(BATCH, newCards().length)} thẻ mới</a>` : QBACK === '#new' || QBACK === '#review' ? '' : `<a class="btn pri" href="${QBACK}" data-again="1">↻ Xem lại từ đầu</a>`}${QBACK !== '#review' && reviewCards().length ? `<a class="btn" href="#review">🔁 Ôn lại (${reviewCards().length})</a>` : ''}${ns ? '<a class="btn" href="#starred">★ Học lại thẻ đánh dấu</a>' : ''}<a class="btn" href="#cards">‹ Thẻ</a></div>`;
     return;
   }
   const c = Q[QI], st = STAR.includes(c.id), known = (SRS[c.id]?.b || 0) > 0 && !st;
@@ -371,8 +408,8 @@ const route = async () => {
   const h = (location.hash || '#today').slice(1), [name, arg] = [h.replace(/-\d+$/, ''), +(h.match(/-(\d+)$/) || [])[1]];
   const fn = V[name] || V.today;
   view.innerHTML = fn(arg);
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', vocab: 'cards', starred: 'cards', sheet: 'today', doc: 'today'}[name] || name)));
-  if (['cards', 'learn', 'vocab', 'starred'].includes(name)) drawCard();
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', vocab: 'cards', starred: 'cards', new: 'cards', review: 'cards', sheet: 'today', doc: 'today'}[name] || name)));
+  if (['new', 'review', 'learn', 'vocab', 'starred'].includes(name)) drawCard();
   if (name === 'files') navigator.storage?.estimate?.().then(e => { const el = $('#store'); if (el) el.textContent = `Đang dùng ${(e.usage / 1048576).toFixed(0)} MB bộ nhớ của app.`; });
   window.scrollTo(0, 0);
 };
@@ -384,6 +421,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.tracks) { e.preventDefault(); const n = b.dataset.tracks.split(',').map(Number); playList(n, n[0]); return; }
   if (b.dataset.star) { const id = b.dataset.star; STAR = STAR.includes(id) ? STAR.filter(x => x !== id) : [...STAR, id]; store.set('star', STAR); if ($('#study')) drawCard(); else b.textContent = STAR.includes(id) ? '★' : '☆'; return; }
   if (b.dataset.say) { e.preventDefault(); speak(b.dataset.say); return; }
+  if (b.dataset.again) { e.preventDefault(); const h = b.getAttribute('href'); if (location.hash === h) route(); else location.hash = h; return; }
   if (b.id === 'next') { cardMove(1); return; }
   if (b.id === 'prev') { cardMove(-1); return; }
   if (b.dataset.o) {
@@ -399,13 +437,13 @@ document.addEventListener('click', async e => {
     return;
   }
   if (b.id === 'exp') {
-    const code = btoa(unescape(encodeURIComponent(JSON.stringify({srs: SRS, unlock: UNLOCK, star: STAR}))));
+    const code = encProg();
     try { await navigator.clipboard.writeText(code); alert2('Đã sao chép mã tiến độ.'); } catch { $('#impTxt').value = code; alert2('Không sao chép tự động được – mã đã hiện trong ô, hãy tự sao chép.'); }
     return;
   }
   if (b.id === 'imp') {
     try {
-      const o = JSON.parse(decodeURIComponent(escape(atob($('#impTxt').value.trim()))));
+      const t = $('#impTxt').value.replace(/\s/g, ''), o = t[0] === 'P' ? decProg(t) : JSON.parse(decodeURIComponent(escape(atob(t))));
       for (const [k, v] of Object.entries(o.srs || {})) if (!SRS[k] || (v.b || 0) > (SRS[k].b || 0)) SRS[k] = v;
       UNLOCK = [...new Set([...UNLOCK, ...(o.unlock || [])])]; STAR = [...new Set([...STAR, ...(o.star || [])])]; store.set('star', STAR);
       store.set('srs', SRS); store.set('unlock', UNLOCK); alert2('Đã nhập tiến độ.');
