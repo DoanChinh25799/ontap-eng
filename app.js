@@ -96,6 +96,14 @@ const reviewCards = () => allCards(openLessons()).filter(c => SRS[c.id] && isDue
   .sort((a, b) => STAR.includes(b.id) - STAR.includes(a.id) || SRS[a.id].b - SRS[b.id].b || (SRS[a.id].due < SRS[b.id].due ? -1 : 1));
 /* buổi đã qua ngày mà còn thẻ chưa học */
 const owed = () => ITEMS.filter(i => i.date <= today() && D.cards[i.n]).map(i => ({it: i, left: unseen(i).length})).filter(x => x.left);
+/* mục Thẻ chưa học: mọi buổi + bài riêng còn thẻ chưa học, bấm vào học thẳng các thẻ đó */
+const unseenBlock = () => {
+  const rows = lessonsF().map(i => ({i, left: unseen(i).length})).filter(x => x.left), tot = rows.reduce((a, x) => a + x.left, 0);
+  if (!rows.length) return '<h2 id="chuahoc">Thẻ chưa học</h2><p class="meta">Bạn đã học hết mọi thẻ. 🎉</p>';
+  return `<h2 id="chuahoc">Thẻ chưa học · ${tot} thẻ</h2><p class="meta">Bấm một dòng để học ngay các thẻ chưa học của buổi / bài đó (không lẫn thẻ đã học).</p><ul class="list">` +
+    rows.map(({i, left}) => { const t = i.date, d = t && dateObj(t), past = t && t <= today();
+      return `<li><a href="#owe-${i.n}"><span class="d">${t ? `${WD[d.getDay()]}<b>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</b>` : '<b>Bài riêng</b>'}</span><span>${esc(t ? i.morning.replace(/^(Ôn\/bù|Ôn): /, '') : D.cards[i.n].title)} <span class="tag${past ? ' r' : ''}">${t && !past ? 'chưa tới ngày · ' : 'còn '}${left} thẻ</span></span></a></li>`; }).join('') + '</ul>';
+};
 const owedBlock = () => { const o = owed(); if (!o.length) return '';
   return `<h2>Buổi còn nợ thẻ (${o.length})</h2><p class="meta">Buổi đã qua ngày nhưng còn thẻ chưa học. "Thẻ mới" tự lấy từ buổi cũ nhất trước; bấm một buổi để học ngay các thẻ chưa học của buổi đó (không phải lướt lại thẻ cũ).</p><ul class="list">` +
     o.map(({it, left}) => { const d = dateObj(it.date);
@@ -243,9 +251,9 @@ const V = {
     return head(dlabel(it.date) + ' · Tuần ' + it.week, esc(it.morning.replace(/^Ôn tập – |^Ôn\/bù: |^Ôn: /, ''))) + kindTag(it) + cardTag(it) + itemBlock(it) +
       `<div class="row"><a class="btn" href="#plan">‹ Lịch</a></div>`;
   },
-  cards() { return head('Học thẻ mới và ôn thẻ cũ là hai việc riêng, chọn việc nào trước cũng được', 'Thẻ') + cardsHub() + owedBlock() + practiceBlock() + extrasBlock(); },
+  cards() { return head('Học thẻ mới và ôn thẻ cũ là hai việc riêng, chọn việc nào trước cũng được', 'Thẻ') + cardsHub() + unseenBlock() + practiceBlock() + extrasBlock(); },
   new() { const all = newCards(); return studyView(all.slice(0, BATCH), 'Thẻ mới', `Chỉ thẻ chưa học, ${BATCH} thẻ một lượt (còn ${all.length}). Buổi lỡ học được lấy trước. Hôm nay đã học ${newToday()} thẻ mới, gợi ý 20–40 thẻ/ngày.`, '#new'); },
-  owe(n) { const it = itemOf(n); if (!it || !D.cards[n]) return V.cards();
+  owe(n) { const it = lessonsF().find(i => i.n === n); if (!it) return V.cards();
     if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
     return studyView(interleave(unseen(it)), 'Thẻ chưa học · ' + esc(D.cards[n].title), 'Chỉ các thẻ bạn chưa học của buổi này (vd. từ vựng mới nạp thêm). Học tới đâu lưu tới đó, thoát ra lúc nào cũng được.', '#owe-' + n); },
   review() { return studyView(reviewCards(), 'Ôn lại', 'Chỉ thẻ đã học tới hạn ôn. Thẻ ★ và thẻ hay quên đứng trước. Thuộc thì sang thẻ sau, lịch giãn ra 1, 3, 7, 14, 30 ngày.', '#review'); },
