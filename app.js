@@ -73,6 +73,7 @@ const loadVocab = async () => {
     const have = new Set(D.cards[n].cards.filter(c => c.type === 'vocab').flatMap(c => String(c.say).split('、')));
     D.cards[n].pack = 1; D.cards[n].cards.push(...cs.filter(c => c.type !== 'vocab' || !have.has(c.say)));
   }
+  const pend = store.get('pend', ''); if (pend) { store.set('pend', ''); mergeProg(decProg(pend)); }
 };
 const vocCount = () => VPACK ? Object.values(VPACK.decks).reduce((a, d) => a + d.length, 0) : 0;
 const isDue = c => { const s = SRS[c.id]; return !s || s.due <= today(); };
@@ -313,18 +314,24 @@ const encProg = () => 'P' + Object.keys(D.cards).sort((a, b) => a - b).map(n => 
   const s = allCards([{n: +n}]).map(c => { const r = SRS[c.id], st = STAR.includes(c.id); return r ? (st ? 'ABCDEF' : 'abcdef')[r.b || 0] : st ? 'S' : '-'; })
     .join('').replace(/-+$/, '').replace(/(.)\1{2,}/g, m => m[0] + m.length);
   return s && n + s; }).filter(Boolean).join('.');
+const mergeProg = o => {
+  for (const [k, v] of Object.entries(o.srs || {})) if (!SRS[k] || (v.b || 0) > (SRS[k].b || 0)) SRS[k] = v;
+  UNLOCK = [...new Set([...UNLOCK, ...(o.unlock || [])])]; STAR = [...new Set([...STAR, ...(o.star || [])])];
+  store.set('star', STAR); store.set('srs', SRS); store.set('unlock', UNLOCK);
+};
 const decProg = code => {
-  const srs = {}, star = [], unlock = [];
+  const srs = {}, star = [], unlock = []; let miss = 0;
   for (const seg of code.slice(1).split('.')) {
-    const m = seg.match(/^(\d+)(.*)$/); if (!m || !D.cards[m[1]]) continue;
+    const m = seg.match(/^(\d+)(.*)$/); if (!m) continue;
+    if (!D.cards[m[1]]) { miss += (m[2].match(/[a-fA-FS]\d*/g) || []).reduce((a, x) => a + +(x.slice(1) || 1), 0); continue; }
     const cs = allCards([{n: +m[1]}]); let i = 0; unlock.push(+m[1]);
     for (const [, ch, k] of m[2].matchAll(/([a-fA-FS-])(\d*)/g)) for (let r = +(k || 1); r > 0; r--, i++) {
-      const c = cs[i]; if (!c || ch === '-') continue;
+      const c = cs[i]; if (ch === '-') continue; if (!c) { miss++; continue; }
       if (ch === 'S' || ch < 'a') star.push(c.id); if (ch === 'S') continue;
       const b = 'abcdef'.indexOf(ch.toLowerCase()); srs[c.id] = {b, due: addDays(today(), GAP[b])};
     }
   }
-  return {srs, star, unlock};
+  return {srs, star, unlock, miss};
 };
 
 /* ---------- màn ôn thẻ ---------- */
@@ -444,9 +451,10 @@ document.addEventListener('click', async e => {
   if (b.id === 'imp') {
     try {
       const t = $('#impTxt').value.replace(/\s/g, ''), o = t[0] === 'P' ? decProg(t) : JSON.parse(decodeURIComponent(escape(atob(t))));
-      for (const [k, v] of Object.entries(o.srs || {})) if (!SRS[k] || (v.b || 0) > (SRS[k].b || 0)) SRS[k] = v;
-      UNLOCK = [...new Set([...UNLOCK, ...(o.unlock || [])])]; STAR = [...new Set([...STAR, ...(o.star || [])])]; store.set('star', STAR);
-      store.set('srs', SRS); store.set('unlock', UNLOCK); alert2('Đã nhập tiến độ.');
+      mergeProg(o);
+      if (o.miss) { store.set('pend', t); alert2(`Đã nhập ${Object.keys(o.srs).length} thẻ. Còn ${o.miss} thẻ từ vựng của lớp: app sẽ tự khớp ngay khi bạn nạp tu-vung-lop.json.`); }
+      else { store.set('pend', ''); alert2(`Đã nhập tiến độ ${Object.keys(o.srs || {}).length} thẻ.`); }
+      route();
     } catch { alert2('Mã không hợp lệ.'); }
     return;
   }
