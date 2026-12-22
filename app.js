@@ -97,9 +97,9 @@ const reviewCards = () => allCards(openLessons()).filter(c => SRS[c.id] && isDue
 /* buổi đã qua ngày mà còn thẻ chưa học */
 const owed = () => ITEMS.filter(i => i.date <= today() && D.cards[i.n]).map(i => ({it: i, left: unseen(i).length})).filter(x => x.left);
 const owedBlock = () => { const o = owed(); if (!o.length) return '';
-  return `<h2>Buổi còn nợ thẻ (${o.length})</h2><p class="meta">Buổi đã qua ngày nhưng còn thẻ chưa học. "Thẻ mới" tự lấy từ buổi cũ nhất trước; muốn học buổi nào thì bấm buổi đó.</p><ul class="list">` +
+  return `<h2>Buổi còn nợ thẻ (${o.length})</h2><p class="meta">Buổi đã qua ngày nhưng còn thẻ chưa học. "Thẻ mới" tự lấy từ buổi cũ nhất trước; bấm một buổi để học ngay các thẻ chưa học của buổi đó (không phải lướt lại thẻ cũ).</p><ul class="list">` +
     o.map(({it, left}) => { const d = dateObj(it.date);
-      return `<li><a href="#day-${it.n}"><span class="d">${WD[d.getDay()]}<b>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</b></span><span>${esc(it.morning.replace(/^(Ôn\/bù|Ôn): /, ''))} <span class="tag">còn ${left} thẻ</span></span></a></li>`; }).join('') + '</ul>'; };
+      return `<li><a href="#owe-${it.n}"><span class="d">${WD[d.getDay()]}<b>${pad(d.getDate())}/${pad(d.getMonth() + 1)}</b></span><span>${esc(it.morning.replace(/^(Ôn\/bù|Ôn): /, ''))} <span class="tag">còn ${left} thẻ</span></span></a></li>`; }).join('') + '</ul>'; };
 const grade = (c, good) => {
   if (!SRS[c.id]) store.set('newc', {d: today(), n: newToday() + 1});
   const s = SRS[c.id] || {b: 0};
@@ -193,7 +193,8 @@ const itemBlock = it => {
   const tbtn = tr.length ? `<button data-tracks="${tr.join(',')}" class="${tr.some(n => FILES.has(trackKey(n))) ? '' : 'missing'}">🎧 ${esc(it.track)}</button>` : '';
   const cs = D.cards[it.n] ? D.cards[it.n].cards : [], ng = cs.filter(c => !isVoc(c)).length, nv = cs.length - ng;
   const cards = (ng ? `<a class="btn" href="#learn-${it.n}">🃏 ${NTRACK ? 'Thẻ của buổi này' : 'Ngữ pháp'} (${ng})</a>` : '') +
-    (nv ? `<a class="btn" href="#vocab-${it.n}">${cs.every(c => !isVoc(c) || c.type === 'kaiwa') ? '🗣 Câu hỏi kaiwa' : '🈶 Từ vựng'} (${nv})</a>` : '');
+    (nv ? `<a class="btn" href="#vocab-${it.n}">${cs.every(c => !isVoc(c) || c.type === 'kaiwa') ? '🗣 Câu hỏi kaiwa' : '🈶 Từ vựng'} (${nv})</a>` : '') +
+    (cs.length && unseen(it).length && unseen(it).length < cs.length ? `<a class="btn pri" href="#owe-${it.n}">🆕 Chỉ thẻ chưa học (${unseen(it).length})</a>` : '');
   const am = it.am || D.plan.am, pm = it.pm || D.plan.pm, home = it.kind === 'kaiwa';
   return `<div class="slot"><b>${home ? 'Ở nhà' : 'Sáng'} · ${am}</b>${esc(it.morning)}</div>
     <div class="slot"><b>${home ? 'Ở nhà' : 'Tối'} · ${pm}</b>${esc(it.evening)}</div>
@@ -244,6 +245,9 @@ const V = {
   },
   cards() { return head('Học thẻ mới và ôn thẻ cũ là hai việc riêng, chọn việc nào trước cũng được', 'Thẻ') + cardsHub() + owedBlock() + practiceBlock() + extrasBlock(); },
   new() { const all = newCards(); return studyView(all.slice(0, BATCH), 'Thẻ mới', `Chỉ thẻ chưa học, ${BATCH} thẻ một lượt (còn ${all.length}). Buổi lỡ học được lấy trước. Hôm nay đã học ${newToday()} thẻ mới, gợi ý 20–40 thẻ/ngày.`, '#new'); },
+  owe(n) { const it = itemOf(n); if (!it || !D.cards[n]) return V.cards();
+    if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
+    return studyView(interleave(unseen(it)), 'Thẻ chưa học · ' + esc(D.cards[n].title), 'Chỉ các thẻ bạn chưa học của buổi này (vd. từ vựng mới nạp thêm). Học tới đâu lưu tới đó, thoát ra lúc nào cũng được.', '#owe-' + n); },
   review() { return studyView(reviewCards(), 'Ôn lại', 'Chỉ thẻ đã học tới hạn ôn. Thẻ ★ và thẻ hay quên đứng trước. Thuộc thì sang thẻ sau, lịch giãn ra 1, 3, 7, 14, 30 ngày.', '#review'); },
   starred() { return studyView(starCards(), 'Thẻ đã đánh dấu', 'Các thẻ bạn đánh dấu ★. Thuộc rồi thì bấm ★ để bỏ đánh dấu, thẻ sẽ được tính đã thuộc khi sang thẻ sau.', '#starred') + practiceBlock(); },
   learn(n) {
@@ -361,7 +365,7 @@ const drawCard = () => {
     const ns = Q.filter(c => STAR.includes(c.id)).length;
     box.innerHTML = `<div class="deck"><button class="nav" id="prev" aria-label="Thẻ trước">‹</button><div class="card"><div class="f">Xong ${Q.length} thẻ 🎉</div>
       <div class="x">${Q.length - ns} thẻ tính là đã thuộc${ns ? `, ${ns} thẻ ★ để học lại` : ''}. Thẻ đã thuộc vẫn xem lại được bất cứ lúc nào.</div></div><span></span></div>
-      <div class="row center">${QBACK === '#new' && newCards().length ? `<a class="btn pri" href="#new" data-again="1">Học tiếp ${Math.min(BATCH, newCards().length)} thẻ mới</a>` : QBACK === '#new' || QBACK === '#review' ? '' : `<a class="btn pri" href="${QBACK}" data-again="1">↻ Xem lại từ đầu</a>`}${QBACK !== '#review' && reviewCards().length ? `<a class="btn" href="#review">🔁 Ôn lại (${reviewCards().length})</a>` : ''}${ns ? '<a class="btn" href="#starred">★ Học lại thẻ đánh dấu</a>' : ''}<a class="btn" href="#cards">‹ Thẻ</a></div>`;
+      <div class="row center">${QBACK === '#new' && newCards().length ? `<a class="btn pri" href="#new" data-again="1">Học tiếp ${Math.min(BATCH, newCards().length)} thẻ mới</a>` : QBACK.startsWith('#owe') && unseen(itemOf(+QBACK.slice(5))).length ? `<a class="btn pri" href="${QBACK}" data-again="1">Học tiếp ${unseen(itemOf(+QBACK.slice(5))).length} thẻ chưa học</a>` : /^#(new|review|owe)/.test(QBACK) ? '' : `<a class="btn pri" href="${QBACK}" data-again="1">↻ Xem lại từ đầu</a>`}${QBACK !== '#review' && reviewCards().length ? `<a class="btn" href="#review">🔁 Ôn lại (${reviewCards().length})</a>` : ''}${ns ? '<a class="btn" href="#starred">★ Học lại thẻ đánh dấu</a>' : ''}<a class="btn" href="#cards">‹ Thẻ</a></div>`;
     return;
   }
   const c = Q[QI], st = STAR.includes(c.id), known = (SRS[c.id]?.b || 0) > 0 && !st;
@@ -372,7 +376,7 @@ const drawCard = () => {
   box.innerHTML = `<p class="meta center">${QI + 1} / ${Q.length} · ${esc(D.cards[c.n].title)}</p>
     <div class="deck"><button class="nav" id="prev" aria-label="Thẻ trước" ${QI ? '' : 'disabled'}>‹</button>
     <div class="card${FLIP ? ' back' : ''}" id="flipArea" role="button" tabindex="0" aria-label="Chạm để lật thẻ">
-      <div class="k"><span>${TYPE[c.type] || 'Thẻ'}${known ? ' · ✓ đã thuộc' : ''}${FLIP ? ' · mặt sau' : ''}</span><button class="star" data-star="${esc(c.id)}" aria-label="Đánh dấu để học lại">${st ? '★' : '☆'}</button></div>
+      <div class="k"><span>${TYPE[c.type] || 'Thẻ'}${known ? ' · ✓ đã thuộc' : SRS[c.id] ? '' : ' · 🆕 mới'}${FLIP ? ' · mặt sau' : ''}</span><button class="star" data-star="${esc(c.id)}" aria-label="Đánh dấu để học lại">${st ? '★' : '☆'}</button></div>
       ${face}</div>
     <button class="nav" id="next" aria-label="Thẻ sau">›</button></div>
     <p class="meta center">${FLIP ? 'Chạm thẻ để lật lại' : hint(c)} · ${st ? '★ thẻ này sẽ được học lại' : 'sang thẻ sau = đã thuộc, ☆ để học lại'}</p>`;
@@ -415,8 +419,8 @@ const route = async () => {
   const h = (location.hash || '#today').slice(1), [name, arg] = [h.replace(/-\d+$/, ''), +(h.match(/-(\d+)$/) || [])[1]];
   const fn = V[name] || V.today;
   view.innerHTML = fn(arg);
-  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', vocab: 'cards', starred: 'cards', new: 'cards', review: 'cards', sheet: 'today', doc: 'today'}[name] || name)));
-  if (['new', 'review', 'learn', 'vocab', 'starred'].includes(name)) drawCard();
+  document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', vocab: 'cards', starred: 'cards', owe: 'cards', new: 'cards', review: 'cards', sheet: 'today', doc: 'today'}[name] || name)));
+  if (['new', 'review', 'owe', 'learn', 'vocab', 'starred'].includes(name)) drawCard();
   if (name === 'files') navigator.storage?.estimate?.().then(e => { const el = $('#store'); if (el) el.textContent = `Đang dùng ${(e.usage / 1048576).toFixed(0)} MB bộ nhớ của app.`; });
   window.scrollTo(0, 0);
 };
