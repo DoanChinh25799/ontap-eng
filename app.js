@@ -202,7 +202,7 @@ const itemBlock = it => {
   const cs = D.cards[it.n] ? D.cards[it.n].cards : [], ng = cs.filter(c => !isVoc(c)).length, nv = cs.length - ng;
   const cards = (ng ? `<a class="btn" href="#learn-${it.n}">🃏 ${NTRACK ? 'Thẻ của buổi này' : 'Ngữ pháp'} (${ng})</a>` : '') +
     (nv ? `<a class="btn" href="#vocab-${it.n}">${cs.every(c => !isVoc(c) || c.type === 'kaiwa') ? '🗣 Câu hỏi kaiwa' : '🈶 Từ vựng'} (${nv})</a>` : '') +
-    (cs.length && unseen(it).length && unseen(it).length < cs.length ? `<a class="btn pri" href="#owe-${it.n}">🆕 Chỉ thẻ chưa học (${unseen(it).length})</a>` : '');
+    (cs.length && unseen(it).length && unseen(it).length < cs.length ? `<a class="btn pri" href="#owe-${it.n}">🆕 Thẻ chưa học (${unseen(it).length})</a>` : '');
   const am = it.am || D.plan.am, pm = it.pm || D.plan.pm, home = it.kind === 'kaiwa';
   return `<div class="slot"><b>${home ? 'Ở nhà' : 'Sáng'} · ${am}</b>${esc(it.morning)}</div>
     <div class="slot"><b>${home ? 'Ở nhà' : 'Tối'} · ${pm}</b>${esc(it.evening)}</div>
@@ -252,10 +252,10 @@ const V = {
       `<div class="row"><a class="btn" href="#plan">‹ Lịch</a></div>`;
   },
   cards() { return head('Học thẻ mới và ôn thẻ cũ là hai việc riêng, chọn việc nào trước cũng được', 'Thẻ') + cardsHub() + unseenBlock() + practiceBlock() + extrasBlock(); },
-  new() { const all = newCards(); return studyView(all.slice(0, BATCH), 'Thẻ mới', `Chỉ thẻ chưa học, ${BATCH} thẻ một lượt (còn ${all.length}). Buổi lỡ học được lấy trước. Hôm nay đã học ${newToday()} thẻ mới, gợi ý 20–40 thẻ/ngày.`, '#new'); },
+  new() { const all = newCards(); return studyView(all.slice(0, BATCH), 'Thẻ mới', `Thẻ chưa học, ${BATCH} thẻ một lượt (còn ${all.length}). Buổi lỡ học được lấy trước. Hôm nay đã học ${newToday()} thẻ mới, gợi ý 20–40 thẻ/ngày.`, '#new'); },
   owe(n) { const it = lessonsF().find(i => i.n === n); if (!it) return V.cards();
     if (!UNLOCK.includes(n)) { UNLOCK.push(n); store.set('unlock', UNLOCK); }
-    return studyView(interleave(unseen(it)), 'Thẻ chưa học · ' + esc(D.cards[n].title), 'Chỉ các thẻ bạn chưa học của buổi này (vd. từ vựng mới nạp thêm). Học tới đâu lưu tới đó, thoát ra lúc nào cũng được.', '#owe-' + n); },
+    return studyView(interleave(unseen(it)), 'Thẻ chưa học · ' + esc(D.cards[n].title), 'Các thẻ bạn chưa học của buổi này (vd. từ vựng mới nạp thêm). Học tới đâu lưu tới đó, thoát ra lúc nào cũng được.', '#owe-' + n); },
   review() { return studyView(reviewCards(), 'Ôn lại', 'Chỉ thẻ đã học tới hạn ôn. Thẻ ★ và thẻ hay quên đứng trước. Thuộc thì sang thẻ sau, lịch giãn ra 1, 3, 7, 14, 30 ngày.', '#review'); },
   starred() { return studyView(starCards(), 'Thẻ đã đánh dấu', 'Các thẻ bạn đánh dấu ★. Thuộc rồi thì bấm ★ để bỏ đánh dấu, thẻ sẽ được tính đã thuộc khi sang thẻ sau.', '#starred') + practiceBlock(); },
   learn(n) {
@@ -352,7 +352,7 @@ const firstNew = list => Math.max(0, list.findIndex(c => !SRS[c.id]));
 const resumeNote = list => { const k = list.filter(c => !SRS[c.id]).length, i = firstNew(list);
   return !k ? ' Đã học hết bộ này – đang xem lại từ đầu.' : i ? ` Mở thẳng tới thẻ chưa học đầu tiên (thẻ ${i + 1}, còn ${k} thẻ chưa học); bấm ‹ để xem lại thẻ trước.` : ''; };
 const cardsHub = () => { const nn = newCards().length, nr = reviewCards().length;
-  return `<div class="blk"><h3>🆕 Thẻ mới · còn ${nn}</h3><p class="meta">Chỉ thẻ chưa học, không lẫn thẻ cũ. ${BATCH} thẻ một lượt; hôm nay đã học ${newToday()}.</p>
+  return `<div class="blk"><h3>🆕 Thẻ mới · còn ${nn}</h3><p class="meta">Thẻ chưa học, không lẫn thẻ cũ. ${BATCH} thẻ một lượt; hôm nay đã học ${newToday()}.</p>
     <div class="row">${nn ? `<a class="btn pri" href="#new">Học ${Math.min(BATCH, nn)} thẻ mới</a>` : '<span class="meta">Đã học hết thẻ của các buổi đã mở. Muốn học trước: vào Lịch, chọn buổi tới.</span>'}</div></div>
     <div class="blk"><h3>🔁 Ôn lại · ${nr} thẻ tới hạn</h3><p class="meta">Thẻ đã học tới ngày ôn. Bỏ vài hôm cũng không mất gì – thẻ chờ ở đây, ôn dần.</p>
     <div class="row">${nr ? `<a class="btn${nn ? '' : ' pri'}" href="#review">Ôn ${nr} thẻ</a>` : '<span class="meta">Hôm nay không có thẻ cần ôn.</span>'}</div></div>`; };
