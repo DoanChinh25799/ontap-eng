@@ -61,12 +61,12 @@ let UNLOCK = store.get('unlock', []);
 const lessonsF = () => [...ITEMS.filter(i => D.cards[i.n]), ...[...XN].filter(n => D.cards[n]).map(n => ({n}))];
 const openLessons = () => lessonsF().filter(i => (i.date && i.date <= today()) || UNLOCK.includes(i.n));
 const allCards = list => list.flatMap(i => D.cards[i.n].cards.map((c, j) => ({...c, id: c.id || i.n + '-' + j, n: i.n})));
-/* từ vựng của lớp: file .json nạp vào máy (không nằm trên web) */
+/* từ vựng của lớp: có sẵn trong data.js (D.vocab); bản cũ nạp từ file .json */
 let VPACK = null;
 const loadVocab = async () => {
   if (VPACK !== null) return; VPACK = false;
   for (const n of Object.keys(D.cards)) { const d = D.cards[n]; d.cards = d.cards.filter(c => !d.pack || !String(c.id).startsWith('v')); if (d.packOnly && !d.cards.length) delete D.cards[n]; }
-  try { const f = await idb.get('__vocab'); if (!f) return; VPACK = JSON.parse(f.data); } catch { return; }
+  try { if (D.vocab) VPACK = D.vocab; else { const f = await idb.get('__vocab'); if (!f) return; VPACK = JSON.parse(f.data); } } catch { return; }
   for (const [n, cs] of Object.entries(VPACK.decks || {})) {
     const it = ITEMS.find(i => i.n === +n); if (!it) continue;
     D.cards[n] = D.cards[n] || {title: it.kind === 'kaiwa' ? 'Câu hỏi kaiwa ' + ((it.morning.match(/[①-④][^+(]*/) || [''])[0]).trim() : it.morning.replace(/^(Ôn\/bù|Ôn): /, ''), cards: [], packOnly: 1};
@@ -307,12 +307,13 @@ const V = {
     ITEMS.forEach(it => it.files.map(fileRef).forEach(f => f.key && need.set(f.key, f.label)));
     const tracks = Array.from({length: NTRACK}, (_, i) => i + 1);
     const have = [...need.keys()].filter(k => FILES.has(k)).length + tracks.filter(n => FILES.has(trackKey(n))).length;
-    let h = head('Lưu ngay trong máy, dùng được khi không có mạng', 'Tài liệu') +
-      `<p><b>${have}</b> / ${need.size + NTRACK} file cần cho lịch học đã có trong app.</p>
-       <div class="note">${D.plan.filesHelp || 'Chép thư mục tài liệu sang điện thoại (AirDrop vào app Tệp, hoặc tải từ Google Drive). Sau đó bấm nút bên dưới, chọn nhiều file cùng lúc. Nên nạp: các PDF trong <b>TÀI LIỆU PDF TỪNG BUỔI</b>, <b>Sách ngữ pháp chính</b>, <b>Tổng quan tiếng Anh</b>, <b>Sách bài tập quyển 1</b> và 27 file <b>Track</b>.'} Nạp lại file đã có thì app ghi đè.</div>
+    const docList = D.docs.length ? '<h2>Bài đọc có sẵn</h2><ul class="list">' + D.docs.map((d, i) => `<li><a href="#doc-${i}"><span class="d ok">📖</span><span>${esc(d.title)}</span></a></li>`).join('') + '</ul>' : '';
+    let h = head('Lưu ngay trong máy, dùng được khi không có mạng', 'Tài liệu') + docList +
+      (need.size + NTRACK ? `<p><b>${have}</b> / ${need.size + NTRACK} file cần cho lịch học đã có trong app.</p>` : '') +
+      (need.size + NTRACK ? `<div class="note">${D.plan.filesHelp || 'Chép thư mục tài liệu sang điện thoại (AirDrop vào app Tệp, hoặc tải từ Google Drive). Sau đó bấm nút bên dưới, chọn nhiều file cùng lúc. Nên nạp: các PDF trong <b>TÀI LIỆU PDF TỪNG BUỔI</b>, <b>Sách ngữ pháp chính</b>, <b>Tổng quan tiếng Anh</b>, <b>Sách bài tập quyển 1</b> và 27 file <b>Track</b>.'} Nạp lại file đã có thì app ghi đè.</div>
        <div class="row"><label class="btn pri" for="pick">＋ Nạp tài liệu (PDF, mp3)</label><input id="pick" type="file" multiple accept=".pdf,.mp3,.json,application/pdf,audio/mpeg,application/json" hidden></div>
-       <p class="meta" id="pickMsg"></p>
-       <h2>Tài liệu theo lịch</h2><ul class="list">` +
+       <p class="meta" id="pickMsg"></p>` : `<div class="note">${D.plan.filesHelp}</div>`) + `
+       ${need.size ? '<h2>Tài liệu theo lịch</h2>' : ''}<ul class="list">` +
       [...need].map(([k, l]) => `<li><a href="#" data-pdf="${esc(k)}"><span class="d ${FILES.has(k) ? 'ok' : 'missing'}">${FILES.has(k) ? '✓ có' : '— chưa'}</span><span>${esc(l)}</span></a></li>`).join('') +
       (NTRACK ? `</ul><h2>${NTRACK} file nghe phát âm</h2><ul class="list">` : '') +
       tracks.map(n => `<li><a href="#" data-tracks="${n}"><span class="d ${FILES.has(trackKey(n)) ? 'ok' : 'missing'}">${FILES.has(trackKey(n)) ? '✓ có' : '— chưa'}</span><span>Track ${n}</span></a></li>`).join('') +
@@ -430,7 +431,8 @@ const speak = t => {
   const v = speechSynthesis.getVoices().find(v => /^ja/i.test(v.lang)); if (v) u.voice = v;
   speechSynthesis.speak(u);
 };
-const jpOf = el => String(el.innerText).replace(/（[^）]*）|\([^)]*\)/g, '').split(/[—→:：\n]/).map(x => x.replace(/[^\u3000-\u30ff\u3400-\u9fff\uff01-\uff5e ]/g, ' ').replace(/\s+/g, ' ').trim()).filter(x => JP.test(x)).join('。');
+const plainText = el => { const c = el.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); c.querySelectorAll('br,li,tr').forEach(b => b.before('\n')); return c.textContent; };
+const jpOf = el => String(plainText(el)).replace(/（[^）]*）|\([^)]*\)/g, '').split(/[—→:：\n]/).map(x => x.replace(/[^\u3000-\u30ff\u3400-\u9fff\uff01-\uff5e ]/g, ' ').replace(/\s+/g, ' ').trim()).filter(x => JP.test(x)).join('。');
 
 const route = async () => {
   await refreshFiles(); await loadVocab();
