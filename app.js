@@ -436,12 +436,14 @@ const jpOf = el => String(plainText(el)).replace(/（[^）]*）|\([^)]*\)/g, '')
 
 
 // Icon mắt kiểu hoạt hình: mở = đang che (bấm để xem), nhắm = đang hiện (bấm để che lại)
-const EYE = '<svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><g stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 8 6 4M15 5.5 14 1.5M21 5.5 22 1.5M27 8 30 4" fill="none"/>' +
+const EYE = '<svg class="ico" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#ffe27a" stroke="#2b2340" stroke-width="1.6"/><g transform="translate(3.8,4.6) scale(.9)">' +
+  '<g stroke="#2b2340" stroke-width="2.6" stroke-linecap="round"><path d="M9 8 6 4M15 5.5 14 1.5M21 5.5 22 1.5M27 8 30 4" fill="none"/>' +
   '<path d="M3 18C7 10.5 12.5 7 18 7S29 10.5 33 18C29 25.5 23.5 29 18 29S7 25.5 3 18Z" fill="#fff" stroke-linejoin="round"/></g>' +
-  '<circle cx="18.5" cy="18" r="7.6" fill="#4f8ef7" stroke="currentColor" stroke-width="2"/><circle cx="18.5" cy="18" r="3.8" fill="#2b2340"/>' +
-  '<circle cx="21.3" cy="15" r="2.2" fill="#fff"/><circle cx="16" cy="21.2" r="1.1" fill="#fff"/></svg>';
-const EYE_SHUT = '<svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><ellipse cx="7" cy="23" rx="4" ry="2.4" fill="#ff9db3" opacity=".75"/><ellipse cx="31" cy="23" rx="4" ry="2.4" fill="#ff9db3" opacity=".75"/>' +
-  '<g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 15Q19 27 32 15"/><path d="M10.5 19.5 8 23.5M16 22.2 15 26.5M22 22.2 23 26.5M27.5 19.5 30 23.5"/></g></svg>';
+  '<circle cx="18.5" cy="18" r="7.6" fill="#4f8ef7" stroke="#2b2340" stroke-width="2"/><circle cx="18.5" cy="18" r="3.8" fill="#2b2340"/>' +
+  '<circle cx="21.3" cy="15" r="2.2" fill="#fff"/><circle cx="16" cy="21.2" r="1.1" fill="#fff"/></g></svg>';
+const EYE_SHUT = '<svg class="ico" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#ffc8d6" stroke="#2b2340" stroke-width="1.6"/><g transform="translate(2,3)">' +
+  '<ellipse cx="8" cy="23" rx="3.6" ry="2.2" fill="#ff6f91" opacity=".7"/><ellipse cx="28" cy="23" rx="3.6" ry="2.2" fill="#ff6f91" opacity=".7"/>' +
+  '<g fill="none" stroke="#2b2340" stroke-width="2.8" stroke-linecap="round"><path d="M6 14Q18 26 30 14"/><path d="M10.5 18.6 8.4 22.4M15.5 21.2 14.8 25.2M20.5 21.2 21.2 25.2M25.5 18.6 27.6 22.4"/></g></g></svg>';
 // Phần luyện tập: mỗi lần mở bài, các ô .cov tự bị che. Nút con mắt mở từng dòng, nút trên bảng mở/che cả cột.
 const setupCover = () => document.querySelectorAll('.doc table[data-che]').forEach(t => {
   const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
