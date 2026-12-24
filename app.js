@@ -434,6 +434,35 @@ const speak = t => {
 const plainText = el => { const c = el.cloneNode(true); c.querySelectorAll('rt').forEach(r => r.remove()); c.querySelectorAll('br,li,tr').forEach(b => b.before('\n')); return c.textContent; };
 const jpOf = el => String(plainText(el)).replace(/（[^）]*）|\([^)]*\)/g, '').split(/[—→:：\n]/).map(x => x.replace(/[^\u3000-\u30ff\u3400-\u9fff\uff01-\uff5e ]/g, ' ').replace(/\s+/g, ' ').trim()).filter(x => JP.test(x)).join('。');
 
+
+// Phần luyện tập: mỗi lần mở bài, các ô .cov tự bị che. Nút 👁 mở từng dòng, nút trên bảng mở/che cả cột.
+const setupCover = () => document.querySelectorAll('.doc table[data-che]').forEach(t => {
+  const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
+  const rows = [...t.querySelectorAll('tbody tr')];
+  const colsHid = [...new Set(rows.flatMap(r => [...r.children].map((td, k) => td.querySelector('.cov') || td.classList.contains('cov') ? k : -1)))].filter(k => k >= 0).sort((a, b) => a - b);
+  const romaji = !!t.querySelector('span.cov');
+  t.querySelector('thead tr').insertAdjacentHTML('afterbegin', '<th class="eye"></th>');
+  rows.forEach(r => r.insertAdjacentHTML('afterbegin', r.querySelector('.cov') ? '<td class="eye"><button class="eyeb" data-row aria-label="Xem dòng này">👁</button></td>' : '<td class="eye"></td>'));
+  const bar = colsHid.filter(k => heads[k] && !(romaji && t.querySelector(`tbody td:nth-child(${k + 2}) span.cov`)))
+    .map(k => `<button class="btn sm" data-col="${k + 2}" data-name="${esc(heads[k])}">👁 Hiện cột ${esc(heads[k])}</button>`);
+  if (romaji) bar.unshift('<button class="btn sm" data-col="rj" data-name="chữ Latin">👁 Hiện chữ Latin</button>');
+  t.insertAdjacentHTML('beforebegin', `<div class="covbar">${bar.join('')}<button class="btn sm" data-all="1">👁 Hiện hết</button><button class="btn sm" data-all="0">🙈 Che lại hết</button></div>`);
+});
+const covIn = (t, col) => col === 'rj' ? [...t.querySelectorAll('span.cov')] : [...t.querySelectorAll(`tbody td:nth-child(${col})`)].flatMap(td => td.classList.contains('cov') ? [td] : [...td.querySelectorAll('.cov')]);
+const covSync = t => {
+  t.querySelectorAll('tbody tr').forEach(r => { const b = r.querySelector('.eyeb'); if (b) { const open = [...r.querySelectorAll('.cov')].every(c => c.classList.contains('open')); b.textContent = open ? '🙈' : '👁'; b.classList.toggle('on', open); } });
+  t.previousElementSibling.querySelectorAll('[data-col]').forEach(b => { const open = covIn(t, b.dataset.col).every(c => c.classList.contains('open')); b.textContent = (open ? '🙈 Che cột ' : '👁 Hiện cột ') + b.dataset.name; if (b.dataset.col === 'rj') b.textContent = (open ? '🙈 Che ' : '👁 Hiện ') + b.dataset.name; });
+};
+document.addEventListener('click', e => {
+  const b = e.target.closest('.covbar button, .eyeb'), c = !b && e.target.closest('.doc .cov:not(.open)');
+  if (!b && !c) return;
+  if (c) { c.classList.add('open'); covSync(c.closest('table')); return; }  // chạm vào ô bị che: mở riêng ô đó
+  const t = b.classList.contains('eyeb') ? b.closest('table') : b.parentElement.nextElementSibling;
+  const list = b.classList.contains('eyeb') ? [...b.closest('tr').querySelectorAll('.cov')] : b.dataset.all ? [...t.querySelectorAll('.cov')] : covIn(t, b.dataset.col);
+  const open = b.dataset.all ? b.dataset.all === '1' : !list.every(x => x.classList.contains('open'));
+  list.forEach(x => x.classList.toggle('open', open)); covSync(t);
+});
+
 const route = async () => {
   await refreshFiles(); await loadVocab();
   const h = (location.hash || '#today').slice(1), [name, arg] = [h.replace(/-\d+$/, ''), +(h.match(/-(\d+)$/) || [])[1]];
@@ -441,6 +470,7 @@ const route = async () => {
   view.innerHTML = fn(arg);
   document.querySelectorAll('nav.tabs a').forEach(a => a.classList.toggle('on', a.dataset.t === ({day: 'plan', learn: 'cards', vocab: 'cards', starred: 'cards', owe: 'cards', new: 'cards', review: 'cards', sheet: 'today', doc: 'today'}[name] || name)));
   if (['new', 'review', 'owe', 'learn', 'vocab', 'starred'].includes(name)) drawCard();
+  if (name === 'doc') setupCover();
   if (name === 'files') navigator.storage?.estimate?.().then(e => { const el = $('#store'); if (el) el.textContent = `Đang dùng ${(e.usage / 1048576).toFixed(0)} MB bộ nhớ của app.`; });
   window.scrollTo(0, 0);
 };

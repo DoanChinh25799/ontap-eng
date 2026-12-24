@@ -94,6 +94,9 @@ textarea{width:100%;font:14px/1.4 ui-monospace,Menlo,monospace;min-height:90px;p
 .doc td>div+div{margin-top:8px}.doc details.quiz{border:1px solid var(--line);border-radius:8px;margin:6px 0;background:var(--bg)}.doc details.quiz summary{cursor:pointer;padding:9px 12px;list-style:none;color:var(--ink);font-size:16px;font-weight:400;min-height:0}.doc details.quiz summary::-webkit-details-marker{display:none}
 .doc details.quiz summary::before{content:"▸ ";color:var(--mute)}.doc details.quiz[open] summary::before{content:"▾ "}.doc details.quiz>div{padding:0 12px 10px 28px;font-size:15px}
 .doc mark{background:light-dark(#fff0a8,#4a4220);color:inherit;padding:0 2px;border-radius:3px}.doc rt{font-size:.55em;color:var(--mute)}.doc .x{color:var(--bad);font-weight:700}.doc .o{color:var(--ok);font-weight:700}.doc i{color:var(--mute)}
+.doc .cov:not(.open){background:repeating-linear-gradient(135deg,var(--soft) 0 6px,color-mix(in srgb,var(--line) 60%,transparent) 6px 12px);border-radius:4px;cursor:pointer}.doc .cov:not(.open),.doc .cov:not(.open) *{color:transparent!important}
+.doc .covbar{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}.doc .covbar .btn.sm{min-height:36px;padding:4px 10px;font-size:13px}
+.doc td.eye,.doc th.eye{width:1%;padding:2px 4px;text-align:center;vertical-align:middle}.doc .eyeb{background:none;border:1px solid var(--line);border-radius:8px;min-height:34px;min-width:38px;padding:0;font-size:16px;justify-content:center;color:var(--ink)}.doc .eyeb.on{background:var(--soft)}
 .doc .speaking{background:color-mix(in srgb,var(--red) 14%,transparent);border-radius:6px}
 .card .say{align-self:center}
 @media (prefers-reduced-motion:no-preference){.card{transition:transform .15s}}
@@ -117,7 +120,7 @@ textarea{width:100%;font:14px/1.4 ui-monospace,Menlo,monospace;min-height:90px;p
 <nav class="tabs">
  <a href="#today" data-t="today">Hôm nay</a><a href="#plan" data-t="plan">Lịch</a><a href="#cards" data-t="cards">Thẻ</a><a href="#files" data-t="files">Tài liệu</a>
 </nav>
-<script src="data.js?v=202612232220"></script>
-<script src="app.js?v=202612232220"></script>
+<script src="data.js?v=202612242029"></script>
+<script src="app.js?v=202612242029"></script>
 </body>
 </html>
