@@ -435,23 +435,30 @@ const plainText = el => { const c = el.cloneNode(true); c.querySelectorAll('rt')
 const jpOf = el => String(plainText(el)).replace(/（[^）]*）|\([^)]*\)/g, '').split(/[—→:：\n]/).map(x => x.replace(/[^\u3000-\u30ff\u3400-\u9fff\uff01-\uff5e ]/g, ' ').replace(/\s+/g, ' ').trim()).filter(x => JP.test(x)).join('。');
 
 
-// Phần luyện tập: mỗi lần mở bài, các ô .cov tự bị che. Nút 👁 mở từng dòng, nút trên bảng mở/che cả cột.
+// Icon mắt kiểu hoạt hình: mở = đang che (bấm để xem), nhắm = đang hiện (bấm để che lại)
+const EYE = '<svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><g stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 8 6 4M15 5.5 14 1.5M21 5.5 22 1.5M27 8 30 4" fill="none"/>' +
+  '<path d="M3 18C7 10.5 12.5 7 18 7S29 10.5 33 18C29 25.5 23.5 29 18 29S7 25.5 3 18Z" fill="#fff" stroke-linejoin="round"/></g>' +
+  '<circle cx="18.5" cy="18" r="7.6" fill="#4f8ef7" stroke="currentColor" stroke-width="2"/><circle cx="18.5" cy="18" r="3.8" fill="#2b2340"/>' +
+  '<circle cx="21.3" cy="15" r="2.2" fill="#fff"/><circle cx="16" cy="21.2" r="1.1" fill="#fff"/></svg>';
+const EYE_SHUT = '<svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><ellipse cx="7" cy="23" rx="4" ry="2.4" fill="#ff9db3" opacity=".75"/><ellipse cx="31" cy="23" rx="4" ry="2.4" fill="#ff9db3" opacity=".75"/>' +
+  '<g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 15Q19 27 32 15"/><path d="M10.5 19.5 8 23.5M16 22.2 15 26.5M22 22.2 23 26.5M27.5 19.5 30 23.5"/></g></svg>';
+// Phần luyện tập: mỗi lần mở bài, các ô .cov tự bị che. Nút con mắt mở từng dòng, nút trên bảng mở/che cả cột.
 const setupCover = () => document.querySelectorAll('.doc table[data-che]').forEach(t => {
   const heads = [...t.querySelectorAll('thead th')].map(th => th.textContent.trim());
   const rows = [...t.querySelectorAll('tbody tr')];
   const colsHid = [...new Set(rows.flatMap(r => [...r.children].map((td, k) => td.querySelector('.cov') || td.classList.contains('cov') ? k : -1)))].filter(k => k >= 0).sort((a, b) => a - b);
   const romaji = !!t.querySelector('span.cov');
   t.querySelector('thead tr').insertAdjacentHTML('afterbegin', '<th class="eye"></th>');
-  rows.forEach(r => r.insertAdjacentHTML('afterbegin', r.querySelector('.cov') ? '<td class="eye"><button class="eyeb" data-row aria-label="Xem dòng này">👁</button></td>' : '<td class="eye"></td>'));
+  rows.forEach(r => r.insertAdjacentHTML('afterbegin', r.querySelector('.cov') ? '<td class="eye"><button class="eyeb" data-row aria-label="Xem dòng này">' + EYE + '</button></td>' : '<td class="eye"></td>'));
   const bar = colsHid.filter(k => heads[k] && !(romaji && t.querySelector(`tbody td:nth-child(${k + 2}) span.cov`)))
-    .map(k => `<button class="btn sm" data-col="${k + 2}" data-name="${esc(heads[k])}">👁 Hiện cột ${esc(heads[k])}</button>`);
-  if (romaji) bar.unshift('<button class="btn sm" data-col="rj" data-name="chữ Latin">👁 Hiện chữ Latin</button>');
-  t.insertAdjacentHTML('beforebegin', `<div class="covbar">${bar.join('')}<button class="btn sm" data-all="1">👁 Hiện hết</button><button class="btn sm" data-all="0">🙈 Che lại hết</button></div>`);
+    .map(k => `<button class="btn sm" data-col="${k + 2}" data-name="${esc(heads[k])}">${EYE} Hiện cột ${esc(heads[k])}</button>`);
+  if (romaji) bar.unshift('<button class="btn sm" data-col="rj" data-name="chữ Latin">' + EYE + ' Hiện chữ Latin</button>');
+  t.insertAdjacentHTML('beforebegin', `<div class="covbar">${bar.join('')}<button class="btn sm" data-all="1">${EYE} Hiện hết</button><button class="btn sm" data-all="0">${EYE_SHUT} Che lại hết</button></div>`);
 });
 const covIn = (t, col) => col === 'rj' ? [...t.querySelectorAll('span.cov')] : [...t.querySelectorAll(`tbody td:nth-child(${col})`)].flatMap(td => td.classList.contains('cov') ? [td] : [...td.querySelectorAll('.cov')]);
 const covSync = t => {
-  t.querySelectorAll('tbody tr').forEach(r => { const b = r.querySelector('.eyeb'); if (b) { const open = [...r.querySelectorAll('.cov')].every(c => c.classList.contains('open')); b.textContent = open ? '🙈' : '👁'; b.classList.toggle('on', open); } });
-  t.previousElementSibling.querySelectorAll('[data-col]').forEach(b => { const open = covIn(t, b.dataset.col).every(c => c.classList.contains('open')); b.textContent = (open ? '🙈 Che cột ' : '👁 Hiện cột ') + b.dataset.name; if (b.dataset.col === 'rj') b.textContent = (open ? '🙈 Che ' : '👁 Hiện ') + b.dataset.name; });
+  t.querySelectorAll('tbody tr').forEach(r => { const b = r.querySelector('.eyeb'); if (b) { const open = [...r.querySelectorAll('.cov')].every(c => c.classList.contains('open')); b.innerHTML = open ? EYE_SHUT : EYE; b.setAttribute('aria-label', open ? 'Che dòng này' : 'Xem dòng này'); b.classList.toggle('on', open); } });
+  t.previousElementSibling.querySelectorAll('[data-col]').forEach(b => { const open = covIn(t, b.dataset.col).every(c => c.classList.contains('open')); b.innerHTML = (open ? EYE_SHUT : EYE) + (b.dataset.col === 'rj' ? (open ? ' Che ' : ' Hiện ') : (open ? ' Che cột ' : ' Hiện cột ')) + esc(b.dataset.name); });
 };
 document.addEventListener('click', e => {
   const b = e.target.closest('.covbar button, .eyeb'), c = !b && e.target.closest('.doc .cov:not(.open)');
